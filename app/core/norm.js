@@ -1,0 +1,31 @@
+// Letters and the shelf order of titles. Same results as norm() and key() in shelf-3d/excel_link.py.
+const L = 'ءابتثجحخدذرزسشصضطظعغفقكلمنهوي';
+const RANK = new Map([...L].map((c, i) => [c, i + 1]));
+const SAME = { 'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ى': 'ي', 'ة': 'ه', 'ؤ': 'و', 'ئ': 'ي', 'ڤ': 'ف' };
+const MARKS = /[\u064b-\u0652ـ]/g;
+
+export const norm = t => t.replace(MARKS, '').replace(/[أإآىةؤئڤ]/g, c => SAME[c]);
+
+const memo = new Map();
+export function key(t) {
+  let k = memo.get(t);
+  if (k) return k;
+  const n = norm(t.replace(MARKS, '').replace(/^[\[«" ]+/, '')), c = [];
+  for (const x of n) { const r = RANK.get(x); if (r) c.push(r); }
+  k = [c.length ? c[0] : 999, n.startsWith('ال') ? 3 : 0, ...c];
+  if (memo.size > 20000) memo.clear();
+  memo.set(t, k);
+  return k;
+}
+export function cmp(a, b) {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) if (a[i] !== b[i]) return a[i] - b[i];
+  return a.length - b.length;
+}
+export const byTitle = (s, t) => cmp(key(s), key(t));
+
+export const western = s => String(s).replace(/[٠-٩]/g, d => d.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, d => d.charCodeAt(0) - 0x6f0);
+/** The form used to decide "is this the same title": letters and digits only, one space between words. */
+export const plain = t => western(norm(String(t ?? ''))).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** Books of the shop's own house («منشورات ضفة», not «ضفاف») never stand on these shelves. */
+export const ownHouse = ({ title = '', pub = '' }) => /^(منشورات |دار )?ضفه( |$)|(^| )deffa( |$)/.test(plain(pub)) || /(^| )منشورات ضفه( |$)/.test(plain(title));

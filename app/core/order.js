@@ -1,0 +1,119 @@
+// The order rule on one shelf. A port of kept, place, fits, judge, settle and state() in shelf-3d/excel_link.py.
+// rows: {row number: [id]} right to left. G: Map id -> {t title, x unclear, n copies, w width in cm of all copies}.
+// waiting: Set of ids that still have to move ("pending" in the Python).
+import { key, cmp } from './norm.js';
+export const FULL_CM = 126.5, ROOMY_CM = 118;
+
+export const rowsOf = rows => Object.keys(rows).map(Number).sort((a, b) => a - b);
+export const flat = rows => rowsOf(rows).flatMap(r => rows[r]);
+export const copyRows = rows => Object.fromEntries(Object.entries(rows).map(([r, v]) => [r, [...v]]));
+const wide = (v, G) => v.reduce((w, i) => w + G.get(i).w, 0);
+const sameRows = (a, b) => { const f = o => rowsOf(o).filter(r => o[r].length).map(r => r + ':' + o[r].join(',')).join(';'); return f(a) === f(b); };
+
+/** Heaviest run already in order. rank = where each id stands (its index when left out). */
+export function kept(I, K, N, rank) {
+  const at = rank ?? new Map(I.map((i, k) => [i, k])), W = new Map(), prev = new Map();
+  let best = null;
+  for (const i of I) {
+    let w = 0, p = null;
+    for (const j of I) if (at.get(j) < at.get(i) && W.has(j) && cmp(K.get(j), K.get(i)) <= 0 && W.get(j) > w) { w = W.get(j); p = j; }
+    W.set(i, w + N.get(i)); prev.set(i, p);
+  }
+  for (const [i, w] of W) if (best === null || w > W.get(best)) best = i;
+  const out = new Set();
+  for (let i = best; i !== null && i !== undefined; i = prev.get(i)) out.add(i);
+  return out;
+}
+
+export function order(rows, G, waiting) {
+  const I = flat(rows).filter(i => !G.get(i).x), at = new Map(I.map((i, k) => [i, k]));
+  // equal titles: those standing keep their order, those still waiting follow in a fixed one
+  return I.sort((a, b) => cmp(key(G.get(a).t), key(G.get(b).t)) || (waiting.has(a) - waiting.has(b)) || (waiting.has(a) ? (a < b ? -1 : a > b ? 1 : 0) : at.get(a) - at.get(b)));
+}
+
+/** Put one title in its place (rows changed in place). -> [{from, to, ids}] carried on to the next row to make room. */
+export function place(rows, G, id, after, waitingAfter = new Map(), growOnly = true) {
+  let a = after ?? null;
+  while (a !== null && waitingAfter.has(a)) a = waitingAfter.get(a);
+  const had = Object.fromEntries(rowsOf(rows).map(r => [r, wide(rows[r], G)]));
+  for (const r of rowsOf(rows)) rows[r] = rows[r].filter(i => i !== id);
+  let r = 1, at = 0;
+  if (a !== null) {
+    r = rowsOf(rows).find(k => rows[k].includes(a)); at = rows[r].indexOf(a) + 1;
+    while (at < rows[r].length && G.get(rows[r][at]).x) at++;
+  } else for (const k of rowsOf(rows)) { const j = rows[k].findIndex(i => !G.get(i).x && !waitingAfter.has(i)); if (j >= 0) { r = k; at = j; break; } }
+  (rows[r] ??= []).splice(at, 0, id);
+  const room = [];
+  for (let k = 1; k <= Math.max(...rowsOf(rows)); k++) {
+    const cur = rows[k] ??= [], out = [];
+    if (wide(cur, G) > FULL_CM && (!growOnly || wide(cur, G) > (had[k] ?? 0) + 1e-6)) {
+      while (cur.length > 1 && wide(cur, G) > ROOMY_CM) out.unshift(cur.pop());
+      rows[k + 1] = [...out, ...(rows[k + 1] ?? [])];
+      room.push({ from: k, to: k + 1, ids: out.filter(i => i !== id) });
+    }
+  }
+  return room;
+}
+
+const afterMap = (ord, waiting, but) => new Map(ord.flatMap((j, q) => waiting.has(j) && j !== but ? [[j, q ? ord[q - 1] : null]] : []));
+
+export function fits(rows, G, waiting, id, skip = new Set()) {
+  const seq = flat(rows).filter(x => x === id || (!G.get(x).x && !waiting.has(x) && !skip.has(x))), k = seq.indexOf(id), me = key(G.get(id).t);
+  return (!k || cmp(key(G.get(seq[k - 1]).t), me) <= 0) && (k + 1 === seq.length || cmp(me, key(G.get(seq[k + 1]).t)) <= 0);
+}
+/** Titles that just changed: waiting to move, or in place. `waiting` is changed in place. */
+export function judge(rows, G, waiting, ids) {
+  ids.forEach(i => waiting.delete(i));
+  const on = new Set(flat(rows)), later = new Set(ids);
+  for (const i of ids) { later.delete(i); if (on.has(i) && !G.get(i).x && !fits(rows, G, waiting, i, later)) waiting.add(i); }
+}
+/** A step that would now change nothing is no step. */
+export function settle(rows, G, waiting) {
+  const ord = order(rows, G, waiting);
+  ord.forEach((i, k) => {
+    if (!waiting.has(i)) return;
+    const trial = copyRows(rows);
+    place(trial, G, i, k ? ord[k - 1] : null, afterMap(ord, waiting, i));
+    if (sameRows(trial, rows)) waiting.delete(i);
+  });
+}
+/** Whatever is not waiting must be in order (a shelf seen for the first time). */
+export function repair(rows, G, waiting, rank) {
+  const I = flat(rows).filter(i => !G.get(i).x && !waiting.has(i));
+  const stay = kept(I, new Map(I.map(i => [i, key(G.get(i).t)])), new Map(I.map(i => [i, G.get(i).n])), rank);
+  I.forEach(i => { if (!stay.has(i)) waiting.add(i); });
+}
+/** Do one step now. -> room */
+export function tick(rows, G, waiting, id) {
+  const ord = order(rows, G, waiting), k = ord.indexOf(id);
+  const room = place(rows, G, id, k ? ord[k - 1] : null, afterMap(ord, waiting, id));
+  waiting.delete(id);
+  return room;
+}
+/** Every step still to do on one shelf, in order, and how it looks at the end. */
+export function plan(rows0, G, waiting) {
+  const rows = copyRows(rows0), ord = order(rows0, G, waiting), left = afterMap(ord, waiting), steps = [];
+  ord.forEach((id, k) => {
+    if (!waiting.has(id)) return;
+    left.delete(id);
+    const after = k ? ord[k - 1] : null, room = place(rows, G, id, after, left);
+    steps.push({ id, after, before: ord.slice(k + 1).find(j => !waiting.has(j)) ?? null, row: rowsOf(rows).find(r => rows[r].includes(id)), room: room.filter(m => m.ids.length).reverse() });
+  });
+  const last = new Map(rowsOf(rows).flatMap(r => rows[r].map(i => [i, r])));
+  steps.forEach(s => { s.endRow = last.get(s.id); }); // a later step may carry it on to make room
+  return { steps, final: rows };
+}
+/** The right alphabetical spot for a new title: {row, at}. `wish` = the row the person stands at. */
+export function spot(rows, G, waiting, title, wish) {
+  const me = key(title), seq = rowsOf(rows).flatMap(r => rows[r].map((i, k) => ({ r, k, i }))).filter(x => !G.get(x.i).x && !waiting.has(x.i));
+  let k = -1; while (k + 1 < seq.length && cmp(key(G.get(seq[k + 1].i).t), me) <= 0) k++;
+  const a = seq[k], b = seq[k + 1];
+  if (!a && !b) return { row: wish ?? 1, at: rows[wish ?? 1]?.length ?? 0 };
+  if (!a) return wish && wish < b.r && !rows[wish]?.length ? { row: wish, at: 0 } : { row: b.r, at: b.k };
+  let at = a.k + 1; while (at < rows[a.r].length && G.get(rows[a.r][at]).x) at++;
+  if (wish > a.r && at === rows[a.r].length) {
+    if (b && b.r === wish) return { row: wish, at: b.k };
+    if (!b || b.r > wish) return { row: wish, at: rows[wish]?.length ?? 0 };
+  }
+  return { row: a.r, at };
+}

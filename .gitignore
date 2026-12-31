@@ -1,0 +1,8 @@
+tools/
+node_modules/
+*.xlsx
+*.csv
+.env*
+private/
+keys/
+PLAN.md

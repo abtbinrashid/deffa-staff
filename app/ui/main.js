@@ -1,0 +1,90 @@
+// Start, addresses, the frame around every screen.
+import { app, W, h, fill, iconBtn, icon, toast, pref, closeAll, btn } from './dom.js';
+import { words } from '../words.js';
+import { mark } from './mark.js';
+import { authScreen } from './auth.js';
+import { bridge } from './bridge.js';
+
+const root = document.getElementById('app'), arg = new URLSearchParams(location.search);
+app.lang = words[pref('lang')] ? pref('lang') : 'ar'; app.demo = arg.has('demo') ? arg.get('demo') || 'yes' : 'yes'; // until the shop's own private database is connected, only the try-out opens
+let fresh = false, F = null, H = null, P = null, K = null, state = 'load', screen = null, main = null, hereNow = '', stopLive = null, scrolls = new Map();
+/** The shop's screens come after the door: they are not needed for signing in. */
+let inside; const enter = () => inside ??= Promise.all([import('./find.js'), import('./shelves.js'), import('./spine.js'), import('./work.js'), import('./add.js')]).then(([f, s, p, k, a]) => { F = f; H = s; P = p; K = k; a.catchScanner(code => { if (!app.snap || document.querySelector('dialog.full,dialog.cam:not(.scancam)')) return; if (app.onScan) return app.onScan(code); closeAll(); a.scanned(code); }); }, e => { inside = null; throw e; });
+const lazy = f => new Proxy({}, { get: (_, k) => (...a) => f().then(m => m[k](...a), () => toast(W().err.offline, { bad: 1 })) });
+const addM = lazy(() => import('./add.js'));
+app.add = c => addM.add(c); app.capture = c => addM.capture(c); app.scan = c => addM.scan(c); app.request = c => addM.request(c);
+app.go = (to, push) => { closeAll(); if (location.hash === to) return route(true); if (push || true) location.hash = to; };
+let d3; app.has3d = () => d3 ??= fetch('app/shop3d/index.js', { method: 'HEAD' }).then(r => r.ok && /javascript/.test(r.headers.get('content-type') || ''), () => false);
+app.shop3d = async shelf => { toast(W().loading, { ms: 60000 }); const m = await import('../shop3d/index.js'); document.getElementById('toast').hidden = true; m.open({ snapshot: app.snap.raw, store: app.store, shelf, lang: app.lang, close: () => route(true) }); };
+app.setLang = l => { app.lang = l; pref('lang', l); dress(); if (['staff', 'owner'].includes(state)) frame(); else authScreen(root, state); };
+app.signOut = async () => { if (app.snap?.raw.pending) toast(W().saving); P?.forgetPics(); pref('recent', []); await app.store.auth.signOut(); };
+app.forget = async () => { P?.forgetPics(); try { Object.keys(localStorage).filter(k => k.startsWith('deffa.')).forEach(k => localStorage.removeItem(k)); } catch { /* nothing kept */ } await app.store.forgetDevice(); };
+function dress() { document.documentElement.lang = app.lang; document.documentElement.dir = W().dir; document.title = W().app; }
+
+function frame() {
+  const w = W(), tab = (k, to, ic) => h('a', { href: to, 'data-k': k }, icon(ic, 26), h('span', null, w.nav[k]), (k === 'work' || k === 'more') && h('b', { class: 'dot', hidden: true }));
+  main = h('main', { id: 'main', tabindex: -1 });
+  fill(root, h('div', { class: 'frame-app' }, h('header', { class: 'top' }, h('a', { href: '#/find', class: 'home', 'aria-label': w.nav.find }, mark()), h('span', { id: 'sync', role: 'status' }), h('button', { type: 'button', class: 'lang', lang: w.otherCode, 'aria-label': w.other, onclick: () => app.setLang(w.otherCode) }, w.otherCode === 'en' ? 'EN' : 'ع')),
+    main, h('nav', { class: 'tabs', 'aria-label': w.app }, tab('find', '#/find', 'find'), tab('shelves', '#/shelves', 'shelves'), h('button', { type: 'button', class: 'plus', 'aria-label': w.nav.add, onclick: () => app.add(here()) }, h('i', null, icon('plus', 34)), h('span', null, w.nav.add)), tab('work', '#/work', 'work'), tab('more', '#/more', 'more'))));
+  hereNow = ''; route(true); marks();
+}
+/** The big plus knows which shelf you are looking at. */
+const here = () => { const p = parts(); return p[0] === 'shelf' ? { shelf: p[1] } : {}; };
+const parts = () => location.hash.replace(/^#\/?/, '').split('/').map(x => { try { return decodeURIComponent(x); } catch { return x; } });
+async function route(again) {
+  if (fresh && !document.querySelector('dialog[open]')) return location.reload(); // a new version arrived: never mix old and new files
+  if (!main) return; const key = location.hash || '#/find'; if (key === hereNow && !again) return;
+  if (hereNow) scrolls.set(hereNow, main.scrollTop); hereNow = key; screen?.leave?.(); screen = null;
+  const [a, b, c, d] = parts(); let s;
+  try {
+    if (a === 'shelves') s = H.shelvesScreen(main); else if (a === 'shelf') s = H.shelfScreen(main, b, c, d); else if (a === 'book') s = F.findScreen(main, b);
+    else if (a === 'new' || a === 'carry' || a === 'store') { const m = await import('./arrivals.js'); if (hereNow !== key) return; s = m[a === 'new' ? 'newScreen' : a === 'carry' ? 'carryScreen' : 'storeScreen'](main); }
+    else if (a === 'work' || a === 'more') { const m = await import(a === 'work' ? './work.js' : './more.js'); if (hereNow !== key) return; s = a === 'work' ? m.workScreen(main, b) : m.moreScreen(main, b, c); }
+    else s = F.findScreen(main);
+  } catch (e) { console.error(e); fill(main, h('div', { class: 'page' }, h('p', { class: 'empty', role: 'alert' }, navigator.onLine ? W().err.unknown : W().err.offline), btn(W().again, 'main wideb', () => route(true)))); }
+  screen = s; const k = { book: 'find', shelf: 'shelves', new: 'work', carry: 'work', store: 'more' }[a] || a || 'find'; root.querySelectorAll('.tabs a').forEach(e => e.dataset.k === k ? e.setAttribute('aria-current', 'page') : e.removeAttribute('aria-current'));
+  if (a !== 'shelf' || !c) main.scrollTop = again ? main.scrollTop : a === 'book' ? 0 : scrolls.get(key) || 0;
+}
+function marks() {
+  const w = W(), s = app.snap, e = document.getElementById('sync'); if (!s || !e) return;
+  const off = s.sync === 'offline' || navigator.onLine === false; e.className = off ? 'offline' : s.sync; e.textContent = w.sync[off ? 'offline' : s.sync]; e.title = off ? w.offlineLong : '';
+  const dot = (k, n) => { const d = root.querySelector(`.tabs a[data-k=${k}] .dot`); if (d) { d.hidden = !n; d.textContent = n > 99 ? '99+' : n; } }; dot('work', K.workCount()); dot('more', app.waiting || 0);
+}
+/** The owner sees at once who wants to come in: on opening the app the requests come first, later a line says so. */
+let door = null;
+function watchDoor() {
+  door?.(); door = null; app.waiting = 0; if (app.me?.role !== 'owner') return; let first = true;
+  door = app.store.members.waiting?.(l => { const more = l.length > app.waiting; app.waiting = l.length; if (more) { if (first && !/^#\/(shelf|book|more\/people)/.test(location.hash)) location.hash = '#/more/people'; else if (!location.hash.startsWith('#/more/people')) toast(W().people.count(l.length), { go: () => app.go('#/more/people') }); } first = false; if (main && app.snap) { marks(); screen?.draw?.(); } });
+}
+let arrived = null;
+/** A customer's book is here: said once, after whatever is being said now. */
+const tellLater = r => { const box = document.getElementById('toast'), f = () => box.hidden && !document.querySelector('dialog[open]') ? toast(`${W().req.here}: ${r.title}`, { go: () => app.go('#/work/requests') }) : setTimeout(f, 1500); setTimeout(f, 800); };
+function live(s) {
+  const first = !app.snap; app.snap = s; if (!main) return frame();
+  const hit = s.requests.filter(r => r.match && r.state !== 'told').map(r => r.id); if (arrived && hit.some(i => !arrived.has(i))) { const r = s.requests.find(r => !arrived.has(r.id) && hit.includes(r.id)); tellLater(r); } arrived = new Set(hit);
+  screen?.draw?.(); marks();
+}
+function gate({ state: st, me }) {
+  const was = state, wasOwner = app.me?.role === 'owner'; state = st; app.me = me; if ((st === 'owner') !== (wasOwner && !!door)) watchDoor();
+  if (st === 'staff' || st === 'owner') { if (was === st && main) return; if (!stopLive) { fill(root, splash(W().loading)); stopLive = () => {}; enter().then(() => { if (['staff', 'owner'].includes(state)) stopLive = app.store.live(live); }, broken); } return; }
+  stopLive?.(); stopLive = null; app.snap = null; main = null; screen = null; arrived = null; closeAll(); authScreen(root, st); if (!['removed', 'refused'].includes(st)) setTimeout(() => enter().catch(() => {}), 2500); // while they type
+}
+const broken = e => { console.error(e); stopLive = null; fill(root, h('div', { class: 'splash' }, mark('big'), h('p', { role: 'alert' }, navigator.onLine ? W().err.unknown : W().err.offline), btn(W().again, 'main tall', () => location.reload()))); };
+const splash = text => h('div', { class: 'splash' }, mark('big'), h('p', { role: 'status' }, text));
+
+async function start() {
+  dress(); addEventListener('hashchange', () => route()); addEventListener('online', marks); addEventListener('offline', marks);
+  document.addEventListener('keydown', e => { if (e.key === '/' && main && !e.target.matches('input,textarea,select') && !document.querySelector('dialog[open]')) { e.preventDefault(); location.hash = '#/find'; setTimeout(() => document.getElementById('q')?.focus(), 30); } });
+  if ('serviceWorker' in navigator && !app.demo && isSecureContext) { if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { fresh = true; }); navigator.serviceWorker.register('sw.js').catch(() => {}); }
+  try {
+    if (app.demo) app.store = bridge((await import('../core/store.demo.js')).createStore({ role: arg.get('as') || 'owner' }), { demo: true });
+    else {
+      let config = null; try { config = (await import('../config.js')).default; } catch { /* not connected yet */ }
+      if (!config?.firebase) return authScreen(root, 'config');
+      app.config = config; app.store = bridge((await import('../core/store.js')).createStore({ config, emulator: config.emulator }));
+    }
+  } catch (e) { return broken(e); }
+  app.store.auth.onChange(gate);
+}
+if (app.demo) globalThis.deffa = app;
+start();

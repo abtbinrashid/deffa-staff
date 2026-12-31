@@ -1,0 +1,3 @@
+import { h, svg } from './dom.js';
+const CAMEL = 'M780 347 893 353V452Q918 430 951 421 944 442 948 462 952 424 966 407 988 385 1022 386 1050 388 1072 412L1124 454Q1138 468 1139 492L1151 651H1128L1117 566Q1109 590 1108 612L1118 651H1107Q1086 634 1085 604 1086 580 1094 558 1044 580 986 562L993 651H966L960 556Q944 580 944 602L962 651H934Q911 622 911 596 912 572 920 548L849 478 839 404H812Q790 390 780 347Z';
+export const mark = (cls = '') => h('span', { class: 'mark ' + cls, dir: 'ltr', role: 'img', 'aria-label': 'ضفة deffa' }, h('span', null, h('b', { lang: 'ar' }, 'ضفة'), h('i', null, 'deffa')), svg(`<svg viewBox="776 340 384 314" aria-hidden="true"><path d="${CAMEL}"/></svg>`));
