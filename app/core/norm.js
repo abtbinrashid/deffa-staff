@@ -10,9 +10,8 @@ const memo = new Map();
 export function key(t) {
   let k = memo.get(t);
   if (k) return k;
-  const n = norm(t.replace(MARKS, '').replace(/^[\[«" ]+/, '')), c = [];
-  for (const x of n) { const r = RANK.get(x); if (r) c.push(r); }
-  k = [c.length ? c[0] : 999, n.startsWith('ال') ? 3 : 0, ...c];
+  // the shop's rule (owner, 1 Jan 2027): only the first letter counts; every alif is one letter, «ال» too; inside a letter any order is right
+  k = [999]; for (const x of norm(t)) { const r = RANK.get(x); if (r) { k = [r]; break; } }
   if (memo.size > 20000) memo.clear();
   memo.set(t, k);
   return k;
