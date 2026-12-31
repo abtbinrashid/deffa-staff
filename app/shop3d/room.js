@@ -26,7 +26,7 @@ export function createRoom({ renderer, scene, cam, onLoad, onMiss = () => {} }) 
     const max_ = phone ? 4 : 8; if (have.size > max_) (async () => { const all = (await Promise.all(have.values())).filter(x => x && x.n !== name && x.n !== 'middle').sort((a, b) => a.used - b.used); for (const x of all.slice(0, have.size - max_)) { x.col.dispose(); x.dep.dispose(); have.delete(x.n); } })();
   }
   const phone = matchMedia('(pointer:coarse), (max-width:760px)').matches, picOf = v => v === 'shop' ? 'middle' : 's' + v.slice(5); let asked = null;
-  return { object: bg, ring: RING,
+  return { object: bg, ring: RING, preload: v => { const n = picOf(v); if (pts?.[n]) load(n); },
     start() { pts = POINTS; const s = {}; for (const v of ['shop', ...RING.map(k => 'shelf' + k)]) { const p = pts[picOf(v)]; if (p) s[v] = { p: p.pos }; } return s; },
     onStand(v) { const n = picOf(v); if (!pts?.[n]) return; asked = n; if (n === name) { hold && melt(); return; } keep(); load(n).then(o => { if (asked !== n) return; if (o) show(o); else { name = null; bg.visible = false; } melt(); o ? onLoad() : onMiss(); const k = RING.indexOf(+n.slice(1)); if (n[0] === 's' && k >= 0) setTimeout(() => { if (asked === n) for (const d of [1, -1]) { const m = 's' + RING[(k + d + RING.length) % RING.length]; if (pts[m]) load(m); } }, 500); }); },
     onCamera(c) { u.eye.value.copy(c.position); u.vp.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); u.inv.value.copy(u.vp.value).invert(); }, onDim(k) { u.dim.value = k; } };

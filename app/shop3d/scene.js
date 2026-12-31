@@ -45,7 +45,7 @@ export function createScene({ canvas, over, picture, onCase, onBook, onAdd, onSt
   }
   function placePlus() { for (const { q, el, tag } of plus) { project(q.b, q.x, q.y, q.z); const x = clamp(sx(), 20, W - 20), y = sy(), on = !glide && P3.z < 1 && Math.abs(sx() - x) < 40 && y > pad.t && y < H - pad.b + 30; el.style.display = on ? '' : 'none'; if (on) el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; if (tag) { project(q.b, q.tx, q.y, q.z); tag.style.display = on ? '' : 'none'; tag.style.transform = `translate(${sx().toFixed(1)}px,${sy().toFixed(1)}px) translate(-50%,-50%)`; } } }
   const chips = new Map(); for (const b of ids) { const el = document.createElement('button'); el.type = 'button'; el.dataset.k = b; el.onclick = () => onCase(b); el.style.display = 'none'; chipBox.append(el); chips.set(b, el); }
-  function setSigns(f) { for (const [k, b] of chips) { const n = f(k); b.innerHTML = '<b></b><i></i>'; b.firstChild.textContent = n.name; b.lastChild.textContent = n.sub; b.w = b.h_ = 0; } invalidate(); }
+  let signOf = b => String(b); function setSigns(f) { signOf = b => f(b).name; for (const [k, b] of chips) { const n = f(k); b.innerHTML = '<b></b><i></i>'; b.firstChild.textContent = n.name; b.lastChild.textContent = n.sub; b.w = b.h_ = 0; } invalidate(); }
   function placeChips() { // the nearest bookcase keeps its place; a name that would lie on another steps down
     const show = view === 'shop' && !glide, used = [], list = [];
     for (const [k, el] of chips) { const p = places[k]; project(k, p.mid, 2.62, .03); const x = sx(), y = sy(), on = show && P3.z < 1 && x > 20 && x < W - 20 && Math.abs(P3.y) < 1.2; el.style.display = on ? '' : 'none'; if (on) list.push({ el, x, y, d: P3.set(p.mid, 1.4, 0).applyMatrix4(p.M).distanceTo(cam.position) }); }
@@ -81,7 +81,7 @@ export function createScene({ canvas, over, picture, onCase, onBook, onAdd, onSt
     if (ptr.size === 1) { moved += Math.hypot(dx, dy); if (moved > 6) { canvas.classList.add('drag'); setHover(null); drag(dx, dy); } }
     else { const [a, b] = [...ptr.values()], q = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }; if (pinch) { zoomAt(q.x, q.y, pinch.d / Math.max(20, q.d)); drag(q.x - pinch.x, q.y - pinch.y); } pinch = q; }
   });
-  function click(px, py) { const r = aim(px, py), b = seen(B.pick(r)); if (b) return onBook(b.g, b.at); if (sel !== null) return onBook(null, viewCase()); const c = B.caseAt(r, 0); if (c && c.id !== viewCase()) onCase(c.id); }
+  function click(px, py) { const r = aim(px, py), b = seen(B.pick(r)); if (b) { touched = b.g; return onBook(b.g, b.at); } if (sel !== null) return onBook(null, viewCase()); const c = B.caseAt(r, 0); if (c && c.id !== viewCase()) onCase(c.id); }
   const up = e => { const had = ptr.delete(e.pointerId); pinch = null; canvas.classList.remove('drag'); if (had && e.type === 'pointerup' && moved <= 6 && e.button === 0) click(...xy(e)); };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up); canvas.addEventListener('pointerleave', () => { hoverAt = null; setHover(null); invalidate(); }); canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('wheel', e => { e.preventDefault(); const u = e.deltaMode === 1 ? 16 : 1; zoomAt(...xy(e), Math.exp(clamp(e.deltaY * u, -160, 160) * (e.ctrlKey ? .008 : .0016))); }, { passive: false });
@@ -89,11 +89,22 @@ export function createScene({ canvas, over, picture, onCase, onBook, onAdd, onSt
   // ---------- what is shown
   const home = g => { const c = B.S.state?.current; for (const b in c) for (const r in c[b]) if (c[b][r].includes(g)) return { b: +b, r: +r }; return null; };
   function setView(b) { const v = b ? 'shelf' + b : 'shop', same = v === view; clearSel(); if (same && ready && !userCam) { drawPlus(); return glideTo(viewCam(), 700); } view = v; setHover(null); glideTo(viewCam()); drawPlus(); }
-  function clearSel() { if (sel === null) return; const g = sel; sel = null; B.S.sel = null; label(null); B.setFocus([]); for (const b of B.bookOf(g)) { const p = B.S.target.get(b); if (p) B.send(b, p, { ms: 400 }); } }
+  function clearSel() { halt(); if (sel === null) return; const g = sel; sel = null; B.S.sel = null; label(null); B.setFocus([]); for (const b of B.bookOf(g)) { const p = B.S.target.get(b); if (p) B.send(b, p, { ms: 400 }); } }
+  // "where is it": from the middle of the shop, turn to the bookcase, come nearer, stand before it. A touch on the way ends it.
+  let way = [], touched = null; const halt = () => { const on = way.length > 0; way.forEach(clearTimeout); way = []; return on; }, then = (ms, f) => way.push(setTimeout(f, ms));
+  function travel(b, end) {
+    const v = 'shelf' + b, p = places[b], m = stands.shop.p, c = B.toWorld(b, V(p.mid, 1.35, 0)).clone(), dx = c.x - m[0], dz = c.z - m[2], d = Math.hypot(dx, dz), yaw = Math.atan2(-dx, -dz), wide = { x: m[0], y: m[1], z: m[2], yaw, pitch: -.05, fov: 72, sx: 0, sy: 0 };
+    const go = (from, ms) => { Object.assign(cur, from); goal.yaw = near1(goal.yaw, cur.yaw); glide = { t0: performance.now(), ms, from: { ...cur }, to: { ...goal } }; invalidate(); }, sign = () => label(signOf(b), () => [b, p.mid, 2.3, .05]);
+    room.preload?.(v); const here = Math.hypot(cur.x - m[0], cur.z - m[2]) < .05 && !glide ? { ...cur } : { ...wide, yaw: yaw + (yaw > -.35 ? -1 : 1) };
+    view = 'shop'; at = stands.shop; drawPlus(); glideTo(wide); go(here, 1900); sign();
+    then(2050, () => glideTo({ ...wide, pitch: Math.atan2(1.35 - m[1], d), fov: clamp(2 * Math.atan(1.55 / d) * 180 / Math.PI, 20, 60) }, 1500));
+    then(3450, () => { view = v; const f = viewCam(); glideTo(f); go({ ...f, fov: Math.min(84, f.fov * 1.3) }, 1500); sign(); });
+    then(5200, () => { way = []; drawPlus(); end(); });
+  }
   function select(g) { // go to the book, bring it a little forward, let the others step back
-    const h = home(g); if (!h) return false; if (sel !== null && sel !== g) clearSel(); const v = 'shelf' + h.b, e = B.extent(g); sel = g; B.S.sel = g; setHover(null); view = v; at = stands[v]; drawPlus();
-    if (!e) { glideTo(viewCam()); const q = B.spot(h.b, STORE, null); label(titleOf(g), () => [h.b, q.x, q.y + .1, .03]); return true; } // behind the cupboard doors
-    B.setFocus([g]); for (const b of B.bookOf(g)) { const p = B.S.target.get(b); if (p) B.send(b, { ...p, z: p.z + LOOK }, { ms: 450 }); } glideTo(closeUp(e)); label(titleOf(g), () => { const x = B.extent(g); return x && [x.b, x.x, x.y + x.h, .02]; }); return true;
+    const h = home(g); if (!h) return false; if (sel !== null && sel !== g) clearSel(); const v = 'shelf' + h.b, e = B.extent(g); sel = g; B.S.sel = g; setHover(null); halt(); const walk = touched !== g && shown && !calm.matches; touched = null; if (!walk) { view = v; at = stands[v]; drawPlus(); }
+    if (!e) { const near = () => { glideTo(viewCam()); const q = B.spot(h.b, STORE, null); label(titleOf(g), () => [h.b, q.x, q.y + .1, .03]); }; walk ? travel(h.b, near) : near(); return true; } // behind the cupboard doors
+    B.setFocus([g]); for (const b of B.bookOf(g)) { const p = B.S.target.get(b); if (p) B.send(b, { ...p, z: p.z + LOOK }, { ms: 450 }); } const near = () => { glideTo(closeUp(e), walk ? 2600 : 900); label(titleOf(g), () => { const x = B.extent(g); return x && [x.b, x.x, x.y + x.h, .02]; }); }; walk ? travel(h.b, near) : near(); return true;
   }
   let flashT = 0; function flash(gids) { if (sel !== null || !gids.length) return; clearTimeout(flashT); B.setFocus(gids, .45); if (gids.length === 1) label(titleOf(gids[0]), () => { const x = B.extent(gids[0]); return x && [x.b, x.x, x.y + x.h + .012, x.z]; }); flashT = setTimeout(() => { if (sel === null) { B.setFocus([]); label(null); } }, 4000); }
   function setState(s, names) { titleOf = names; const first_ = !ready; B.setState(s); ready = true; const keep = sel; B.show(B.nowRows(), { still: first_ || !canvas.isConnected }); if (keep !== null) { if (home(keep)) for (const b of B.bookOf(keep)) { const p = B.S.target.get(b); if (p) B.send(b, { ...p, z: p.z + LOOK }, { ms: 450 }); } } drawPlus(); if (first_) { room.onStand(view); Object.assign(goal, viewCam()); Object.assign(cur, goal); } invalidate(); }
@@ -106,7 +117,7 @@ export function createScene({ canvas, over, picture, onCase, onBook, onAdd, onSt
     applyCam(); if (hoverAt && !ptr.size) { if (glide) setHover(null); else setHover(B.busy() ? null : seen(B.pick(aim(...hoverAt)))); hoverAt = null; }
     live = B.step(now, dt) || live; const dim = lerp(1, B.dim.value, .8); room.onDim(dim); boards?.material.color.setScalar(dim); B.look(cam, W, H, live); renderer.render(scene, cam); if (lab) placeLabel(); if (plus.length) placePlus(); placeChips(); ms = performance.now() - t0; if (live) invalidate();
   }
-  function resize(p) { if (p) pad = p; const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return; if (w !== W || h !== H) { W = w; H = h; renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(W, H, false); } if (ready && !userCam) { const e = sel !== null && B.extent(sel); const c = e ? closeUp(e) : viewCam(); c.yaw = near1(c.yaw, cur.yaw); Object.assign(goal, c); if (glide) Object.assign(glide.to, c); } invalidate(); }
+  function resize(p) { if (p) pad = p; const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return; if (w !== W || h !== H) { W = w; H = h; renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(W, H, false); } if (ready && !userCam && !way.length) { const e = sel !== null && B.extent(sel); const c = e ? closeUp(e) : viewCam(); c.yaw = near1(c.yaw, cur.yaw); Object.assign(goal, c); if (glide) Object.assign(glide.to, c); } invalidate(); }
   canvas.addEventListener('webglcontextrestored', invalidate);
   return { ids, resize, setView, select, setState, setSigns, flash, invalidate, setWords(w) { words = w; drawPlus(); }, turn(d) { if (view !== 'shop') return; goal.yaw += d; userCam = true; invalidate(); }, clear() { clearSel(); B.setState({ current: {}, groups: [] }); B.show({}, { still: true }); invalidate(); },
     get shown() { return shown; }, get view() { return viewCase(); }, get sel() { return sel; }, screen(g) { const e = B.extent(g); if (!e) return null; project(e.b, e.x, e.y + e.h / 2, e.z); return [sx(), sy()]; }, info: () => ({ frames, ms, live: !!raf, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, textures: renderer.info.memory.textures, ...B.info() }) };
