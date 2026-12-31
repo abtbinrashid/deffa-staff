@@ -6,7 +6,7 @@ import { places } from './find.js';
 const count = items => items.reduce((n, i) => n + i.n, 0);
 export const rowItems = (s, r) => app.snap.rows[`${s}-${r}`] || [];
 /** Its rows from the top; the top board and the cupboard only when something is in them. */
-export const rowsFor = s => { const n = s.rows || 6, v = [...Array(Math.min(n, 10)).keys()].map(i => i + 1); for (let r = v.length + 1; r < 11; r++) if (rowItems(s.id, r).length) v.push(r); if (rowItems(s.id, 11).length || n > 10) v.unshift(11); if (rowItems(s.id, 12).length || n > 11) v.push(12); return v; };
+export const rowsFor = s => { if (s.wall === 't') return [13, 14, 15]; const n = s.rows || 6, v = [...Array(Math.min(n, 10)).keys()].map(i => i + 1); for (let r = v.length + 1; r < 11; r++) if (rowItems(s.id, r).length) v.push(r); if (rowItems(s.id, 11).length || n > 10) v.unshift(11); if (rowItems(s.id, 12).length || n > 11) v.push(12); return v; };
 export const shelfBooks = s => rowsFor(s).reduce((n, r) => n + count(rowItems(s.id, r)), 0);
 
 /** All sections in one drop-down: opens any bookcase directly. */
@@ -134,7 +134,7 @@ export function placeSheet({ heading, name = '', shelf, whole, rowOnly } = {}) {
       const end = v => { app.lastShelf = v.shelf; out = v; close(); };
       function paint() {
         fill(chips, S.map(x => h('button', { type: 'button', role: 'radio', 'aria-checked': String(x === s), class: 'chip' + (shelfBooks(x) ? '' : ' none'), 'aria-label': w.shelfN(x.label), onclick: () => { s = x; paint(); chips.querySelector('[aria-checked=true]').focus(); } }, x.label)));
-        const rows = [...new Set([...rowsFor(s), 12])], full = shelfBooks(s) > 0;
+        const rows = s.wall === 't' ? rowsFor(s) : [...new Set([...rowsFor(s), 12])], full = shelfBooks(s) > 0;
         fill(next, h('p', { class: 'sub' }, w.shelfN(s.label), s.section && [' · ', h('b', null, s.section)]),
           !rowOnly && full && btn(w.byOrder, 'main tall', () => end({ shelf: s.id }), 'check', { 'data-order': 1 }),
           !rowOnly && full && btn(w.afterBook, 'sec tall', () => { away = true; close(); app.picking = { text: w.pickAfter, name, done: v => { app.lastShelf = v.shelf; closeAll(); history.back(); res(v); }, cancel: () => res() }; app.go(`#/shelf/${encodeURIComponent(s.id)}`, true); }),

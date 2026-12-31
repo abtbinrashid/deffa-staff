@@ -19,7 +19,7 @@ export function createScene({ canvas, over, picture, onCase, onBook, onAdd, onSt
   let boards = null; function drawBoards() {
     if (boards) { boards.visible = true; return; } const M = [], C = [], O = new THREE.Object3D(), wood = new THREE.Color('#a8917c'), dark = new THREE.Color('#6f5d4e'), add = (b, x0, x1, y0, y1, z0, z1, c) => { O.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); O.scale.set(x1 - x0, y1 - y0, z1 - z0); O.updateMatrix(); M.push(O.matrix.clone().premultiply(B.matAt(b, (x0 + x1) / 2))); C.push(c); };
     for (const p of B.cases) { for (const r in p.rows) for (const [a, b] of p.seg[r]) { const n = p.bend ? Math.ceil((b - a) / .12) : 1, d = (b - a) / n; for (let i = 0; i < n; i++) { add(p.id, a + i * d, a + (i + 1) * d, p.rows[r] - .04, p.rows[r], -.3, 0, wood); add(p.id, a + i * d, a + (i + 1) * d, p.rows[r], p.rows[r] + .295, -.31, -.3, dark); } }
-      if (!p.bend) { add(p.id, p.x0 + .003, p.x1 - .003, .1, p.door[1], -.03, 0, wood); for (const x of [p.x0 - .02, p.x1]) add(p.id, x, x + .02, .1, 2.55, -.31, .002, wood); } }
+      if (!p.bend && !p.display) { add(p.id, p.x0 + .003, p.x1 - .003, .1, p.door[1], -.03, 0, wood); for (const x of [p.x0 - .02, p.x1]) add(p.id, x, x + .02, .1, 2.55, -.31, .002, wood); } }
     boards = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), M.length); M.forEach((m, i) => { boards.setMatrixAt(i, m); boards.setColorAt(i, C[i]); }); boards.frustumCulled = false; scene.add(boards);
   }
   const first = () => { if (!shown) { shown = true; onShown(); } };
@@ -27,7 +27,7 @@ export function createScene({ canvas, over, picture, onCase, onBook, onAdd, onSt
 
   // ---------- standing points
   const stands = { shop: { p: [-3.6, 1.62, 2.85], yaw: -.35, pitch: -.06, fov: 66, free: true } };
-  for (const p of B.cases) stands['shelf' + p.id] = { case: p.id, p: V(p.mid, 1.36, p.bend ? 2.6 : Math.min(2.5, p.room)).applyMatrix4(p.M).toArray(), yaw: p.yaw };
+  for (const p of B.cases) stands['shelf' + p.id] = { case: p.id, p: V(p.mid, 1.36, p.bend ? 2.6 : Math.min(2.5, p.room)).applyMatrix4(p.M).toArray(), yaw: p.yaw, pitch: p.pitch ?? 0 };
   { const s = room.start(); for (const k in s) Object.assign(stands[k], s[k]); }
   const viewCase = () => +(/^shelf(\d+)$/.exec(view)?.[1] ?? 0);
 
@@ -46,26 +46,26 @@ export function createScene({ canvas, over, picture, onCase, onBook, onAdd, onSt
   function placePlus() { for (const { q, el, tag } of plus) { project(q.b, q.x, q.y, q.z); const x = clamp(sx(), 20, W - 20), y = sy(), on = !glide && P3.z < 1 && Math.abs(sx() - x) < 40 && y > pad.t && y < H - pad.b + 30; el.style.display = on ? '' : 'none'; if (on) el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; if (tag) { project(q.b, q.tx, q.y, q.z); tag.style.display = on ? '' : 'none'; tag.style.transform = `translate(${sx().toFixed(1)}px,${sy().toFixed(1)}px) translate(-50%,-50%)`; } } }
   const chips = new Map(); for (const b of ids) { const el = document.createElement('button'); el.type = 'button'; el.dataset.k = b; el.onclick = () => onCase(b); el.style.display = 'none'; chipBox.append(el); chips.set(b, el); }
   let signOf = b => String(b); function setSigns(f) { signOf = b => f(b).name; for (const [k, b] of chips) { const n = f(k); b.innerHTML = '<b></b><i></i>'; b.firstChild.textContent = n.name; b.lastChild.textContent = n.sub; b.w = b.h_ = 0; } invalidate(); }
-  function placeChips() { // the nearest bookcase keeps its place; a name that would lie on another steps down
+  function placeChips() { B.S.here = viewCase(); B.setOnly(places[B.S.here]?.display ?? 0); // the nearest bookcase keeps its place; a name that would lie on another steps down
     const show = view === 'shop' && !glide, used = [], list = [];
-    for (const [k, el] of chips) { const p = places[k]; project(k, p.mid, 2.62, .03); const x = sx(), y = sy(), on = show && P3.z < 1 && x > 20 && x < W - 20 && Math.abs(P3.y) < 1.2; el.style.display = on ? '' : 'none'; if (on) list.push({ el, x, y, d: P3.set(p.mid, 1.4, 0).applyMatrix4(p.M).distanceTo(cam.position) }); }
+    for (const [k, el] of chips) { const p = places[k]; if (p.side) { el.style.display = 'none'; continue; } if (p.display) project(k, p.mid, p.pitch ? 1.02 : 1.9, -p.depth); else project(k, p.mid, 2.62, .03); const x = sx(), y = sy(), on = show && P3.z < 1 && x > 20 && x < W - 20 && Math.abs(P3.y) < 1.2; el.style.display = on ? '' : 'none'; if (on) list.push({ el, x, y, d: P3.set(p.mid, 1.4, 0).applyMatrix4(p.M).distanceTo(cam.position) }); }
     for (const c of list.sort((a, b) => a.d - b.d)) { const w = c.el.w ||= c.el.offsetWidth, h = c.el.h_ ||= c.el.offsetHeight, x = clamp(c.x - w / 2, 6, Math.max(6, W - w - 6)); let y = clamp(c.y - h - 6, pad.t + 4, H - pad.b - 40); for (let i = 0; i < 8; i++) { const o = used.find(o => x < o[0] + o[2] + 4 && x + w + 4 > o[0] && y < o[1] + o[3] + 4 && y + h + 4 > o[1]); if (!o) break; y = o[1] + o[3] + 5; } used.push([x, y, w, h]); c.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; }
   }
 
   // ---------- camera: turns its head in the middle; before a bookcase always straight on, only the picture slides
   let W = 1, H = 1, pad = { t: 0, b: 0 }, glide = null, userCam = false, at = stands.shop; const cur = { x: 0, y: 1.4, z: 3, yaw: 0, pitch: 0, fov: 46, sx: 0, sy: 0 }, goal = { ...cur }, near1 = (a, b) => b + Math.atan2(Math.sin(a - b), Math.cos(a - b)), perPx = c => 2 * Math.tan(c.fov * Math.PI / 360) / H;
-  function fence(c) { c.fov = clamp(c.fov, at.free ? 22 : 9, 84); c.pitch = clamp(c.pitch, -.6, .5); if (!at.free) { c.yaw = near1(at.yaw, c.yaw); c.pitch = 0; c.sx = clamp(c.sx, -.7, .7); c.sy = clamp(c.sy, -.65, .65); } return c; }
+  function fence(c) { c.fov = clamp(c.fov, at.free ? 22 : 9, 84); if (at.free) c.pitch = clamp(c.pitch, -.6, .5); if (!at.free) { c.yaw = near1(at.yaw, c.yaw); c.pitch = at.pitch ?? 0; c.sx = clamp(c.sx, -.7, .7); c.sy = clamp(c.sy, -.65, .65); } return c; }
   function frame(st, pts) {
-    const c = { x: st.p[0], y: st.p[1], z: st.p[2], yaw: st.yaw, pitch: 0, fov: 50, sx: 0, sy: 0 }, fw = Math.max(120, W - 16) / H, fh = Math.max(120, H - pad.t - pad.b - 12) / H, v = V(0, 0, 0), q = new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), -st.yaw); let l = 9, m = -9, n = 9, o = -9;
+    const c = { x: st.p[0], y: st.p[1], z: st.p[2], yaw: st.yaw, pitch: st.pitch ?? 0, fov: 50, sx: 0, sy: 0 }, fw = Math.max(120, W - 16) / H, fh = Math.max(120, H - pad.t - pad.b - 12) / H, v = V(0, 0, 0), q = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -(st.pitch ?? 0)).multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), -st.yaw)); let l = 9, m = -9, n = 9, o = -9;
     for (const p of pts) { v.copy(p); v.x -= c.x; v.y -= c.y; v.z -= c.z; v.applyQuaternion(q); const k = Math.max(.05, -v.z); l = Math.min(l, v.x / k); m = Math.max(m, v.x / k); n = Math.min(n, v.y / k); o = Math.max(o, v.y / k); }
     c.sx = (l + m) / 2; c.sy = (n + o) / 2; c.fov = clamp(2 * Math.atan(Math.max((m - l) / fw, (o - n) / fh) / 2) * 180 / Math.PI, 9, 84); return c;
   }
-  const rect = (b, x0, x1, y0, y1) => { const n = places[b].bend ? 6 : 1, out = []; for (let i = 0; i <= n; i++) for (const y of [y0, y1]) out.push(B.toWorld(b, V(lerp(x0, x1, i / n), y, 0))); return out; };
+  const rect = (b, x0, x1, y0, y1, z = 0) => { const n = places[b].bend ? 6 : 1, out = []; for (let i = 0; i <= n; i++) for (const y of [y0, y1]) out.push(B.toWorld(b, V(lerp(x0, x1, i / n), y, z))); return out; };
   function viewCam() {
     const st = at = stands[view]; if (st.free) return { x: st.p[0], y: st.p[1], z: st.p[2], yaw: st.yaw, pitch: st.pitch, sx: 0, sy: 0, fov: W < H * .8 ? 84 : st.fov };
-    const p = places[st.case], low = Object.keys(B.S.state?.current[p.id] ?? {}).some(r => +r !== STORE && p.rows[r] === undefined); return frame(st, rect(p.id, p.x0 - .11, p.x1 + .05, low ? 0 : .12, Math.max(...Object.values(p.rows)) + .3));
+    const p = places[st.case]; if (p.display) return frame(st, p.pitch ? [...rect(p.id, p.x0 - .04, p.x1 + .04, .2, .26), ...rect(p.id, p.mid - (p.x1 - p.mid) * .75, p.mid + (p.x1 - p.mid) * .75, 1.02, 1.12, -p.depth)] : rect(p.id, p.x0 - .12, p.x1 + .12, .1, 1.9)); const low = Object.keys(B.S.state?.current[p.id] ?? {}).some(r => +r !== STORE && p.rows[r] === undefined); return frame(st, rect(p.id, p.x0 - .11, p.x1 + .05, low ? 0 : .12, Math.max(...Object.values(p.rows)) + .3));
   }
-  function closeUp(e) { const m = Math.max(0, (.42 - (e.x1 - e.x0)) / 2); return frame(at, rect(e.b, e.x0 - m, e.x1 + m, e.y - .05, e.y + .4)); }
+  function closeUp(e) { const m = Math.max(0, (.42 - (e.x1 - e.x0)) / 2); return frame(at, rect(e.b, e.x0 - m, e.x1 + m, e.y - .05, e.y + .4, places[e.b].dz?.[e.r])); }
   function glideTo(c, ms = 900) { c.yaw = near1(c.yaw, cur.yaw); const far = Math.hypot(c.x - cur.x, c.z - cur.z) > .05; if (far) room.onStand(view); Object.assign(goal, c); userCam = false; if (calm.matches || !ms || far || !shown) { Object.assign(cur, goal); glide = null; } else glide = { t0: performance.now(), ms, from: { ...cur }, to: { ...goal } }; invalidate(); }
   function applyCam() { cam.position.set(cur.x, cur.y, cur.z); cam.rotation.set(cur.pitch, cur.yaw, 0, 'YXZ'); cam.fov = cur.fov; cam.aspect = W / H; const u = 1 / perPx(cur); cam.setViewOffset(W, H, cur.sx * u, -(pad.t - pad.b) / 2 - cur.sy * u, W, H); cam.updateMatrixWorld(); room.onCamera(cam); }
   function drag(dx, dy) { glide = null; const k = perPx(goal); if (at.free) { goal.yaw += Math.atan(dx * k); goal.pitch += Math.atan(dy * k); } else { goal.sx -= dx * k; goal.sy += dy * k; } fence(goal); if (!at.free) Object.assign(cur, goal); userCam = true; invalidate(); }
@@ -93,18 +93,18 @@ export function createScene({ canvas, over, picture, onCase, onBook, onAdd, onSt
   // "where is it": from the middle of the shop, turn to the bookcase, come nearer, stand before it. A touch on the way ends it.
   let way = [], touched = null; const halt = () => { const on = way.length > 0; way.forEach(clearTimeout); way = []; return on; }, then = (ms, f) => way.push(setTimeout(f, ms));
   function travel(b, end) {
-    const v = 'shelf' + b, p = places[b], m = stands.shop.p, c = B.toWorld(b, V(p.mid, 1.35, 0)).clone(), dx = c.x - m[0], dz = c.z - m[2], d = Math.hypot(dx, dz), yaw = Math.atan2(-dx, -dz), wide = { x: m[0], y: m[1], z: m[2], yaw, pitch: -.05, fov: 72, sx: 0, sy: 0 };
-    const go = (from, ms) => { Object.assign(cur, from); goal.yaw = near1(goal.yaw, cur.yaw); glide = { t0: performance.now(), ms, from: { ...cur }, to: { ...goal } }; invalidate(); }, sign = () => label(signOf(b), () => [b, p.mid, 2.3, .05]);
+    const v = 'shelf' + b, p = places[b], m = stands.shop.p, aimY = p.display ? .6 : 1.35, c = B.toWorld(b, V(p.mid, aimY, p.display ? -p.depth : 0)).clone(), dx = c.x - m[0], dz = c.z - m[2], d = Math.hypot(dx, dz), yaw = Math.atan2(-dx, -dz), wide = { x: m[0], y: m[1], z: m[2], yaw, pitch: -.05, fov: 72, sx: 0, sy: 0 };
+    const go = (from, ms) => { Object.assign(cur, from); goal.yaw = near1(goal.yaw, cur.yaw); glide = { t0: performance.now(), ms, from: { ...cur }, to: { ...goal } }; invalidate(); }, sign = () => label(signOf(b), () => p.display ? [b, p.mid, p.pitch ? 1.05 : 1.95, -p.depth] : [b, p.mid, 2.3, .05]);
     room.preload?.(v); const here = Math.hypot(cur.x - m[0], cur.z - m[2]) < .05 && !glide ? { ...cur } : { ...wide, yaw: yaw + (yaw > -.35 ? -1 : 1) };
     view = 'shop'; at = stands.shop; drawPlus(); glideTo(wide); go(here, 1900); sign();
-    then(2050, () => glideTo({ ...wide, pitch: Math.atan2(1.35 - m[1], d), fov: clamp(2 * Math.atan(1.55 / d) * 180 / Math.PI, 20, 60) }, 1500));
+    then(2050, () => glideTo({ ...wide, pitch: Math.atan2(aimY - m[1], d), fov: clamp(2 * Math.atan(1.55 / d) * 180 / Math.PI, 20, 60) }, 1500));
     then(3450, () => { view = v; const f = viewCam(); glideTo(f); go({ ...f, fov: Math.min(84, f.fov * 1.3) }, 1500); sign(); });
     then(5200, () => { way = []; drawPlus(); end(); });
   }
   function select(g) { // go to the book, bring it a little forward, let the others step back
     const h = home(g); if (!h) return false; if (sel !== null && sel !== g) clearSel(); const v = 'shelf' + h.b, e = B.extent(g); sel = g; B.S.sel = g; setHover(null); halt(); const walk = touched !== g && shown && !calm.matches; touched = null; if (!walk) { view = v; at = stands[v]; drawPlus(); }
     if (!e) { const near = () => { glideTo(viewCam()); const q = B.spot(h.b, STORE, null); label(titleOf(g), () => [h.b, q.x, q.y + .1, .03]); }; walk ? travel(h.b, near) : near(); return true; } // behind the cupboard doors
-    B.setFocus([g]); for (const b of B.bookOf(g)) { const p = B.S.target.get(b); if (p) B.send(b, { ...p, z: p.z + LOOK }, { ms: 450 }); } const near = () => { glideTo(closeUp(e), walk ? 2600 : 900); label(titleOf(g), () => { const x = B.extent(g); return x && [x.b, x.x, x.y + x.h, .02]; }); }; walk ? travel(h.b, near) : near(); return true;
+    B.setFocus([g]); for (const b of B.bookOf(g)) { const p = B.S.target.get(b); if (p) B.send(b, { ...p, z: p.z + LOOK }, { ms: 450 }); } const near = () => { glideTo(closeUp(e), walk ? 2600 : 900); label(titleOf(g), () => { const x = B.extent(g); return x && [x.b, x.x, x.y + x.h, .02 + (places[x.b].dz?.[x.r] ?? 0)]; }); }; walk ? travel(h.b, near) : near(); return true;
   }
   let flashT = 0; function flash(gids) { if (sel !== null || !gids.length) return; clearTimeout(flashT); B.setFocus(gids, .45); if (gids.length === 1) label(titleOf(gids[0]), () => { const x = B.extent(gids[0]); return x && [x.b, x.x, x.y + x.h + .012, x.z]; }); flashT = setTimeout(() => { if (sel === null) { B.setFocus([]); label(null); } }, 4000); }
   function setState(s, names) { titleOf = names; const first_ = !ready; B.setState(s); ready = true; const keep = sel; B.show(B.nowRows(), { still: first_ || !canvas.isConnected }); if (keep !== null) { if (home(keep)) for (const b of B.bookOf(keep)) { const p = B.S.target.get(b); if (p) B.send(b, { ...p, z: p.z + LOOK }, { ms: 450 }); } } drawPlus(); if (first_) { room.onStand(view); Object.assign(goal, viewCam()); Object.assign(cur, goal); } invalidate(); }

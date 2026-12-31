@@ -10,7 +10,7 @@ export const COPY_CM = 1.9;
 export const LISTS = ['archive', 'missing', 'requests', 'jobs', 'arrivals', 'warehouse', 'learn'];
 /** A line of new books: ask = section not known yet, ok = to the shelf, out = to take off the shelf, store = to carry to the warehouse, done; list = the heading of one delivery. */
 export const LINE_STATES = ['list', 'ask', 'ok', 'out', 'store', 'done'];
-export const LIMIT = { title: 300, author: 300, pub: 120, note: 500, name: 60, who: 60, how: 80, copies: 999, rowItems: 200, rows: 12, jobItems: 120, stock: 99999, pic: 60 * 1024 };
+export const LIMIT = { title: 300, author: 300, pub: 120, note: 500, name: 60, who: 60, how: 80, copies: 999, rowItems: 200, rows: 15, jobItems: 120, stock: 99999, pic: 60 * 1024 };
 /** Questions a day to the free AI, for the whole shop. The database refuses the next one (rules/firestore.rules has the same number). */
 export const AI_A_DAY = 60, aiDay = (now = Date.now()) => new Date(now - 288e5).toISOString().slice(0, 10).replaceAll('-', '');
 export const REQUEST_STATES = ['asked', 'ordered', 'arrived', 'told'];

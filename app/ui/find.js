@@ -1,4 +1,5 @@
 // Find: say it, type it or scan it. The answer is a place you can read at arm's length.
+import { isDisplay } from '../core/layout.js';
 import { app, W, h, fill, t, btn, iconBtn, icon, act, title, shelfName, sectionOf, pref, digits } from './dom.js';
 import { face, alt } from './spine.js';
 import { plan, elevation } from './map.js';
@@ -17,7 +18,7 @@ export function sayPlace(id) {
   const p = places(id)[0], w = W(); if (!p) return;
   say(`${title(id)?.t || ''}. ` + w.say(shelfName(p.shelf), p.row, p.from, p.to, sectionOf(p.shelf)));
 }
-export function openBook(id, { loud = false } = {}) { remember(id); if (loud) spoke = id; if (loud && pref('speak') !== false) sayPlace(id); app.go((app.has3d() && places(id).some(p => +p.shelf >= 1 && +p.shelf <= 12) ? '#/shop/book/' : '#/book/') + encodeURIComponent(id)); }
+export function openBook(id, { loud = false } = {}) { remember(id); if (loud) spoke = id; if (loud && pref('speak') !== false) sayPlace(id); app.go((app.has3d() && places(id).some(p => +p.shelf >= 1 && +p.shelf <= 12 || isDisplay(p.shelf)) ? '#/shop/book/' : '#/book/') + encodeURIComponent(id)); }
 
 export function findScreen(root, id) {
   const w = W(), input = h('input', { type: 'search', id: 'q', value: q, placeholder: w.ask, 'aria-label': w.ask, autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search' });

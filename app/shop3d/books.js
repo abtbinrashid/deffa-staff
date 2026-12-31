@@ -166,7 +166,7 @@ export function createBooks({ places, renderer, gain = 1, onChange = () => {}, p
       if (p.loose) { let i = 0; for (const [sx, y, z, n] of p.spots) { const part = list.slice(i, i += n), w = part.reduce((s, q) => s + q.w, 0); let x = p.mid + sx + w / 2, up = y; for (const q of part) if (p.lie) { out.set(q, { x: p.mid + sx + q.h / 2 + .012 * (hash(q.id) - .5), y: up + q.w / 2, z: z - .012 * hash(q.id), r: +r, b, lie: 1 }); up += q.w; } else { out.set(q, { x: x - q.w / 2, y, z, r: +r, b }); x -= q.w; } } continue; }
       if (+r === STORE) continue; // behind the cupboard doors
       const ss_ = segs(b, r), sum = list.reduce((s, k) => s + k.w, 0), room = cap(b, r) / 100, y = rowY(b, r);
-      const k = Math.min(1, room / sum); let j = 0, x = ss_[0][1] - .002; for (const q of list) { const w = q.w * k; if (j < ss_.length - 1 && x - w < ss_[j][0]) { j++; x = ss_[j][1] - .002; } out.set(q, { x: x - w / 2, y, z: p.rows[r] === undefined ? .2 : q.z, r: +r, b }); x -= w; }
+      const k = Math.min(1, room / sum); let j = 0, x = ss_[0][1] - .002; for (const q of list) { const w = q.w * k; if (j < ss_.length - 1 && x - w < ss_[j][0]) { j++; x = ss_[j][1] - .002; } out.set(q, { x: x - w / 2, y, z: p.rows[r] === undefined ? .2 : q.z + (p.dz?.[r] ?? 0), r: +r, b }); x -= w; }
     } } return out;
   }
   const S = { state: null, rows: null, target: new Map(), focus: new Set(), dimTo: 1, sel: null };
@@ -211,12 +211,13 @@ export function createBooks({ places, renderer, gain = 1, onChange = () => {}, p
   const busy = () => { for (const b of awake) if (b.anim) return true; return false; };
   function show(plan, { spread = 0, move = null, still = false } = {}) { // send every book to its place in plan
     const t = layout(plan); let i = 0; for (const b of books) { const p = t.get(b), o = S.target.get(b); if (still) { put(b, p); continue; } if (!p) { if (!b.gone) put(b); continue; } const jump = !!o && (o.r !== p.r || o.b !== p.b) || !!move?.has(b.g) && !!o && Math.hypot(o.x - p.x, o.y - p.y) > .05; send(b, p, jump ? { fly: true, ms: spread ? 1250 : 1900, delay: spread ? (i++ % 24) * spread : 0, swell: .02 + .1 * hash(b.id) } : { ms: b.gone ? 1200 : 900, delay: b.gone ? Math.min(900, (b.i - 1) * 60) : spread ? 250 : 0 }); }
-    S.target = t; S.rows = plan; onChange();
+    S.target = t; S.rows = plan; if (S.only) books.forEach(dress); onChange();
   }
 
   // ---------- standing out: chosen books keep their light, the rest dims
   let hover = null; const setHover = b => { if (b === hover) return; if (hover) wake(hover); hover = b; if (b) wake(b); onChange(); };
-  function dress(b) { const f = S.focus.has(b.g), alone = !!b.sharp || f; if (alone) solo(b).material = b.sharp ? (f ? b.sharp.hi : b.sharp.lo) : brightOf(b.base); if (b.mesh) b.mesh.visible = alone; b.batch?.setVisibleAt(b.bi, !alone); }
+  function dress(b) { const here = !S.only || places[S.target.get(b)?.b ?? b.at]?.display === S.only; const f = S.focus.has(b.g), alone = !!b.sharp || f; if (alone) solo(b).material = b.sharp ? (f ? b.sharp.hi : b.sharp.lo) : brightOf(b.base); if (b.mesh) b.mesh.visible = alone && here; b.batch?.setVisibleAt(b.bi, !alone && here); }
+  function setOnly(k) { if ((S.only ?? 0) === k) return; S.only = k; books.forEach(dress); onChange(); } // before a table only what stands on that table
   function setFocus(gids, d = .5) { const old = S.focus; S.focus = new Set(gids); for (const g of new Set([...old, ...S.focus])) byG.get(g)?.forEach(dress); S.dimTo = gids.length ? d : 1; onChange(); }
 
   // ---------- rays
@@ -231,11 +232,12 @@ export function createBooks({ places, renderer, gain = 1, onChange = () => {}, p
     const go = r => { const t = (z - r.origin.z) / r.direction.z; return t > .05 && r.direction.z < 0 ? { t, x: r.origin.x + r.direction.x * t, y: r.origin.y + r.direction.y * t } : null; };
     if (!p.bend) return go(rayOf(ray, p)); let best = null; const n = 24, d = (p.x1 - p.x0) / n; for (let i = 0; i < n; i++) { const x = p.x0 + (i + .5) * d, h = go(r2.copy(ray).applyMatrix4(inv.copy(matAt(p.id, x, mA)).invert())); if (h && Math.abs(h.x - x) <= d * .6 && (!best || h.t < best.t)) best = h; } return best;
   }
-  function caseAt(ray, z) { let best = null; for (const p of cases) { const h = onFront(ray, p, z), [y0, y1] = p.y ?? [.08, 2.75]; if (h && h.x > p.x0 - .0225 && h.x < p.x1 + .0225 && h.y > y0 && h.y < y1 && (!best || h.t < best.t)) best = { ...h, id: p.id }; } return best; }
-  function spot(b, r, after, t = S.target) { const p = places[b], e = after === null ? null : extent(after, t); if (isStore(b, r)) return { b, r, after, store: true, x: p.mid + .02, y: p.loose ? p.tag : .2 }; const s = segs(b, r); let x = e ? e.x0 : s[0][1] - .002; if (e && s.length > 1 && x < s[0][0] + .02 && x > s[1][1]) x = s[1][1] - .002; return { b, r, after, x, y: rowY(b, r) }; }
+  function caseAt(ray, z) { let best = null; for (const p of cases) { const h = onFront(ray, p, z), [y0, y1] = p.y ?? [.08, 2.75]; if (h && !(p.display && S.here && p.id !== S.here) && h.x > p.x0 - .0225 && h.x < p.x1 + .0225 && h.y > y0 && h.y < y1 && (!best || h.t < best.t)) best = { ...h, id: p.id }; } return best; }
+  function spot(b, r, after, t = S.target) { const p = places[b], e = after === null ? null : extent(after, t); if (isStore(b, r)) return { b, r, after, store: true, x: p.mid + .02, y: p.loose ? p.tag : .2 }; const s = segs(b, r); let x = e ? e.x0 : s[0][1] - .002; if (e && s.length > 1 && x < s[0][0] + .02 && x > s[1][1]) x = s[1][1] - .002; return { b, r, after, x, y: rowY(b, r), z: p.dz?.[r] ?? 0 }; }
   // where something can be added in one bookcase: one plus for each shelf, on the upright at its left end, and one for the cupboard
   function spots(b) {
     const p = places[b], cur = S.rows?.[b] ?? {}, n = r => (cur[r] ?? []).reduce((k, g) => k + (S.state.groups.find(x => x.gid === g)?.n ?? 0), 0), x = p.x0 - .035;
+    if (p.display) return Object.keys(p.rows).map(r => ({ kind: 'row', b, r: +r, n: n(r), x: p.seg[r].at(-1)[0] + .07, y: p.rows[r] + .06, z: p.dz[r] }));
     return [...Object.keys(p.rows).map(r => ({ kind: 'row', b, r: +r, n: n(r), x, y: p.rows[r] + .125, z: .01 })), { kind: 'store', b, r: STORE, n: n(STORE), x, y: .3, z: .02, tx: p.mid }];
   }
   // ---------- pictures come when their bookcase is first seen, sharp ones when the reader is close
@@ -248,6 +250,6 @@ export function createBooks({ places, renderer, gain = 1, onChange = () => {}, p
     const have = [...sharpOn].filter(b => b.sharp || (sharpOn.delete(b), false)); if (have.length > 48) have.sort((a, b) => a.seen - b.seen).slice(0, have.length - 40).forEach(b => { b.sharp.t.dispose(); b.sharp.hi.dispose(); b.sharp.lo.dispose(); b.sharp = null; sharpOn.delete(b); dress(b); });
   }
 
-  return { group, S, dim, places, cases, widths, setState, layout, show, put, send, step, busy, nowRows, extent, setHover, setFocus, dress, get hover() { return hover; }, pick, onFront, caseAt, spot, spots, look, matAt, toWorld, isStore, rowY, cap, wake, bookOf: g => byG.get(g) ?? [], has: g => byG.has(g), get all() { return books; }, D, BOOK_Z,
+  return { group, S, dim, places, cases, widths, setState, layout, show, put, send, step, busy, nowRows, extent, setHover, setFocus, setOnly, dress, get hover() { return hover; }, pick, onFront, caseAt, spot, spots, look, matAt, toWorld, isStore, rowY, cap, wake, bookOf: g => byG.get(g) ?? [], has: g => byG.has(g), get all() { return books; }, D, BOOK_Z,
     info: () => ({ books: books.length, batches: batches.size, awake: awake.size, sheets: [...sheets].map(([c, s]) => [c, s.level, s.list.length]) }) };
 }

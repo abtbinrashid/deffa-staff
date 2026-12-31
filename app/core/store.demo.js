@@ -70,7 +70,7 @@ export const createStore = createDemoStore;
 import { run, applyPatch, emptyState } from './model.js';
 import { Book } from './wire.js';
 import { cmp, key } from './norm.js';
-import { LAYOUT } from './layout.js';
+import { LAYOUT, DISPLAY } from './layout.js';
 const THINGS = 'أمطار|القافلة|بيت الطين|حارس المنارة|دفاتر البحر|الزيتونة الأخيرة|رسائل إلى نجمة|سوق الورق|شتاء المدينة|صانع المرايا|ضوء النافذة|طريق النخيل|ظل الغيمة|عاصمة الملح|غرفة الخرائط|الفنار القديم|قهوة الصباح|كتاب الرمال الهادئة|لغة الطيور البعيدة|مدينة الأبواب'.split('|');
 const TAILS = ['', ' في الجنوب', ' قبل الفجر', ' والعودة', ' حكاية جد', ' دليل المبتدئ'];
 const PEOPLE = 'سلمان الوردي|هند القمري|راشد البيدر|ليان السحاب|مازن الفنار|ريم الياقوت|ناصر الدلة|جود المرجان|تركي النسيم|عبير الساحل'.split('|');
@@ -79,7 +79,7 @@ function seed(mem) {
   const ctx = { now: Date.now() - 864e5, day: '2026-01-01', who: 'نورة' }, B = new Book(); let S = emptyState(), k = 0, seedN = 7;
   const rnd = n => (seedN = (seedN * 1103515245 + 12345) % 2147483648) % n, id = p => p + String(++k).padStart(5, '0'), go = (op, a) => { const r = run(S, op, a, ctx); S = applyPatch(S, r.patch); return r.out; };
   go('setShop', { name: 'مكتبة التجربة' });
-  LAYOUT.forEach(x => go('addShelf', x));
+  [...LAYOUT, ...DISPLAY].forEach(x => go('addShelf', x));
   const list = THINGS.flatMap((t, i) => TAILS.map((x, j) => ({ title: t + x, author: PEOPLE[(i + j * 3) % PEOPLE.length], pub: PUBS[(i * 3 + j) % 4], n: 1 + (rnd(5) === 0 ? 3 : rnd(3)), price: 25 + rnd(12) * 5, c: '#' + ['7a2e2a', '2f4a3f', '1f3350', 'c9a25a', 'e7dfcf', '4b2a4d', '8a5a2b', '2b2b2b'][rnd(8)], w: 1.2 + rnd(24) / 10, h: 19 + rnd(60) / 10 })));
   [1, 2, 3].forEach(s => { const mine = list.filter((_, i) => i % 3 === s - 1).sort((a, b) => cmp(key(a.title), key(b.title))), rows = 4; for (let r = 1; r <= rows; r++) go('checkRow', { shelf: s, row: r, items: mine.slice((r - 1) * 10, r * 10).map(x => ({ ...x, iid: id('b'), tid: id('t') })) }); });
   // a few things to do: two books out of place, one unreadable, one missing, one archived, requests, a filmed row

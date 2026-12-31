@@ -3,6 +3,7 @@ import { app, W, h, fill, t, btn, icon, sheet, field, val, act, toast, title, sh
 import { face, alt } from './spine.js';
 import { placeSheet, rowItems } from './shelves.js';
 import { places, openBook } from './find.js';
+import { isDisplay } from '../core/layout.js';
 
 export const spotText = c => { const w = W(); if (!c.shelf) return ''; const p = c.row ? w.place(shelfName(c.shelf), c.row) : w.shelfN(shelfName(c.shelf)); if (!c.near) return p; const [a, b] = c.near.map(title); return `${p}، ${a && b ? `${w.between} «${a.t}» ${w.andB}«${b.t}»` : a ? w.work.after(a.t) : w.firstRight}`; };
 
@@ -11,13 +12,14 @@ export function add(c = {}) {
   return sheet(w.addTitle, (box, close) => {
     // pictures, not words: video first and largest, it is how most rows come in. The words stay as labels for screen readers and on hover.
     const go = f => () => { close(); f(); }, pick = (name, ic, f, cls = '', size = 40) => h('button', { type: 'button', class: ('addic ' + cls).trim(), title: name, 'aria-label': name, onclick: go(f) }, icon(ic, size));
-    fill(box, c.shelf ? h('p', { class: 'sub nm' }, spotText(c)) : null, h('div', { class: 'addics' }, pick(w.wholeRow, 'video', () => capture({ ...c, kind: 'row' }), 'first', 92), pick(w.oneBook, 'cam', () => capture({ ...c, kind: 'one' })), pick(w.type, 'pen', () => typeSheet(c)), pick(w.scanIt, 'scan', () => scan(c))),
+    fill(box, c.shelf ? h('p', { class: 'sub nm' }, spotText(c)) : null, h('div', { class: 'addics' }, pick(w.wholeRow, 'video', () => capture({ ...c, kind: 'row' }), 'first', 92), pick(w.oneBook, 'cam', () => capture({ ...c, kind: 'one' })), pick(w.type, 'pen', () => typeSheet(c)), pick(w.scanIt, 'scan', () => scan(c)), isDisplay(c.shelf) && pick(w.piece, 'piece', () => capture({ ...c, kind: 'one', piece: true }), 'wide')),
       !c.row && h('button', { type: 'button', class: 'newopt', onclick: go(() => app.go('#/new')) }, icon('box', 34), h('b', null, w.nw.title), h('small', null, w.nw.how)));
   }, { cls: 'adds' });
 }
 
 export async function capture(c) {
   const w = W(), { camera } = await import('../capture/camera.js'), r = await camera({ kind: c.kind, where: spotText(c) }); if (!r) return;
+  if (c.piece) { const pic = await thumb(r.blobs[0]), i = pic && await createImageBitmap(pic); return typeSheet({ ...c, pic, w: 14, h: i ? Math.max(12, Math.min(28, Math.round(14 * i.height / i.width))) : 14 }); } // it stands on the step as its own picture
   return c.kind === 'one' ? oneBook(c, r) : wholeRow(c, r);
 }
 const reading = async (blobs, o) => { const { readSpines } = await import('../capture/read.js'); return readSpines(blobs, o); };
@@ -65,7 +67,7 @@ export function typeSheet(c = {}) {
     async function save(place) {
       const v = val(f, 't'); if (!v) { err.textContent = w.needTitle; f.elements.t.focus(); return; } err.textContent = '';
       let at = place || c; if (!at.shelf) { at = await placeSheet({ heading: w.putTo, name: v }); if (!at) return; if (!box.isConnected) document.body.append(box.closest('dialog') || box); }
-      const b = { title: v, author: val(f, 'a'), n, shelf: at.shelf, isbn: val(f, 'isbn') || undefined, price: val(f, 'price') || undefined, pic: pic || undefined, c: c.c, titleId: had?.id, ...(at.own || String(at.shelf) === ownShelf()?.id ? { anyway: true } : {}) }; if (at.row) b.row = at.row; if (at.after !== undefined) b.after = at.after;
+      const b = { title: v, author: val(f, 'a'), n, shelf: at.shelf, isbn: val(f, 'isbn') || undefined, price: val(f, 'price') || undefined, pic: pic || undefined, c: c.c, ...(c.piece ? { w: c.w, h: c.h, anyway: true } : {}), titleId: had?.id, ...(at.own || String(at.shelf) === ownShelf()?.id ? { anyway: true } : {}) }; if (at.row) b.row = at.row; if (at.after !== undefined) b.after = at.after;
       const go = f.querySelector('.main'); go.disabled = true; go.textContent = w.saving;
       try { const r = await app.store.addBook(b); close(true); landed(b, r); }
       catch (e) { go.disabled = false; go.textContent = w.save; fill(err, why(e), codeOf(e) === 'publisher' && ownShelf() && btn(w.toOwn(shelfName(ownShelf().id)), 'link', () => save({ shelf: ownShelf().id, own: true }), 'shelves'), codeOf(e) === 'publisher' && btn(w.archiveIt, 'link', async () => { if (await act(() => app.store.archiveNew(b), w.archDone(v))) close(); })); }
@@ -78,7 +80,7 @@ export const ownShelf = () => app.snap.shelves.find(s => app.store.isOwnHouse({ 
 export const inShop = () => app.has3d() && /^(#\/shop|$)/.test(location.hash);
 function landed(b, r) {
   const w = W(), id = r?.titleId, p = (id && places(id).find(x => String(x.shelf) === String(b.shelf))) || b; app.lastShelf = b.shelf;
-  if (inShop() && +p.shelf <= 12) app.go('#/shop/' + p.shelf); else app.go(`#/shelf/${encodeURIComponent(p.shelf)}/${p.row || 1}${id ? '/' + encodeURIComponent(id) : ''}`);
+  if (inShop() && (+p.shelf <= 12 || isDisplay(p.shelf))) app.go('#/shop/' + p.shelf); else app.go(`#/shelf/${encodeURIComponent(p.shelf)}/${p.row || 1}${id ? '/' + encodeURIComponent(id) : ''}`);
   toast(w.added(b.n, shelfName(p.shelf), p.row || 1), { undo: r?.undo && (() => r.undo()) });
 }
 

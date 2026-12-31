@@ -63,7 +63,7 @@ export function known(ix, x) {
 // ================================================================ sections
 /** Bookcases with the same sign are one section. -> [{id: first bookcase, name, shelves: [id], house}] */
 export function sectionsOf(shelves) {
-  const by = new Map(); for (const s of shelves) { const k = plain(s.section) || '#' + s.id; by.has(k) ? by.get(k).shelves.push(s.id) : by.set(k, { id: s.id, name: s.section || s.label || s.id, shelves: [s.id], house: ownHouse({ pub: s.section ?? '' }) }); }
+  const by = new Map(); for (const s of shelves) { if (s.wall === 't') continue; const k = plain(s.section) || '#' + s.id; by.has(k) ? by.get(k).shelves.push(s.id) : by.set(k, { id: s.id, name: s.section || s.label || s.id, shelves: [s.id], house: ownHouse({ pub: s.section ?? '' }) }); }
   return [...by.values()];
 }
 export const sectionOf = (sections, shelf) => sections.find(s => s.shelves.includes(String(shelf))) ?? null;

@@ -6,10 +6,12 @@ import { bookSheet, shelfBooks } from './shelves.js';
 import { places, openBook, sayPlace, hearNow } from './find.js';
 import { canSay } from './voice.js';
 import { SIGNS } from '../core/layout.js';
+import { PLACES } from '../shop3d/data.js';
 
 let V = null, making = null; // one window into the shop for as long as the page is open
 const toRow = r => +r === 0 ? 11 : +r, toBoard = r => +r === 11 ? 0 : +r; // the top board is 0 in the drawing, 11 in the list
 const shelfOf = k => app.snap?.shelves.find(s => +s.id === +k) ?? null, name = k => shelfOf(k)?.section || SIGNS[k - 1] || W().shelfN(k);
+const whole = k => name(k).split('، الجهة')[0]; // a table by its name, without the side
 export const forget = () => { if (!V) return; V.scene?.clear(); V.sig = ''; V.at = V.item = V.ids = null; };
 
 function build() {
@@ -40,7 +42,7 @@ function build() {
 const go = k => app[V.at ? 'swap' : 'go']('#/shop/' + k);
 function menu(on) {
   const w = W(); V.menu = on; V.cases.hidden = !on; V.pick.setAttribute('aria-expanded', String(on)); if (!on) return;
-  fill(V.cases, SIGNS.map((_, i) => i + 1).map(k => { const s = shelfOf(k), n = s ? shelfBooks(s) : 0; return h('button', { type: 'button', role: 'menuitem', 'aria-current': String(k === V.at), onclick: () => { menu(false); go(k); } }, h('b', null, s?.label ?? k), h('span', null, name(k)), h('small', null, n ? w.books(n) : w.empty)); }));
+  fill(V.cases, Object.values(PLACES).filter(p => !p.side).map(p => p.id).map(k => { const s = shelfOf(k), n = app.snap.shelves.reduce((m, q) => m + (+q.id === k || PLACES[q.id]?.display === k ? shelfBooks(q) : 0), 0); return h('button', { type: 'button', role: 'menuitem', 'aria-current': String(k === V.at || !!V.at && PLACES[V.at]?.display === k), onclick: () => { menu(false); go(k); } }, h('b', null, k > 20 ? '◆' : s?.label ?? k), h('span', null, whole(k)), h('small', null, n ? w.books(n) : w.empty)); }));
   V.cases.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
 }
 const fit = () => { if (!V?.scene || !V.el.isConnected) return; const phone = V.el.clientWidth < 760, card = V.card.hidden ? 0 : V.card.offsetHeight; V.scene.resize({ t: V.tools.offsetHeight + 16, b: phone ? card ? card + 8 : V.at ? 66 : 8 : V.at ? 14 : 8 }); };
@@ -58,7 +60,7 @@ const open3d = () => V.scene ? Promise.resolve() : making ??= (async () => {
 function books() {
   const S = app.snap, current = {}, groups = [], names = new Map();
   for (const key in S.rows) {
-    const c = key.lastIndexOf('-'), b = +key.slice(0, c), r = +key.slice(c + 1); if (!(b >= 1 && b <= 12) || !S.rows[key].length) continue; (current[b] ??= {})[toBoard(r)] = S.rows[key].map(x => x.id);
+    const c = key.lastIndexOf('-'), b = +key.slice(0, c), r = +key.slice(c + 1); if (!PLACES[b] || !S.rows[key].length) continue; (current[b] ??= {})[toBoard(r)] = S.rows[key].map(x => x.id);
     for (const x of S.rows[key]) { const T = title(x.t) || { id: x.t, t: '' }, z = size(T); names.set(x.id, alt(T)); groups.push({ gid: x.id, added: true, b, n: x.n, t: T.t || '', a: T.a || '', look: [{ w: x.w || z.w, h: Math.min(28, Math.max(12, z.h)), c: cloth(T), ...(T.pic ? { img: T.pic } : {}) }] }); }
   }
   return { current, groups, names };
@@ -71,10 +73,10 @@ function feed() {
 function chrome() {
   const w = W(), x = w.s3, k = V.at, says = (e, l) => { e.title = l; e.setAttribute('aria-label', l); }; V.el.dir = w.dir; V.canvas.setAttribute('aria-label', x.label); V.canvas.setAttribute('role', 'img'); V.input.placeholder = x.find; V.input.setAttribute('aria-label', x.find); says(V.mic, w.tapSay); says(V.list, x.list);
   V.cover.querySelector('span').textContent = x.opening; V.mid.textContent = x.middle; V.mid.setAttribute('aria-pressed', String(!k)); V.pick.setAttribute('aria-pressed', String(!!k)); V.pick.firstChild.textContent = V.pick.title = k ? name(k) : x.pick;
-  const at = V.ring ? V.ring.indexOf(k) : -1; for (const [el, d, say] of [[V.left, 1, x.left], [V.right, -1, x.right]]) { el.hidden = at < 0; if (at >= 0) { const n = V.ring[(at + d + 12) % 12]; el.dataset.k = n; el.lastChild.textContent = name(n); el.setAttribute('aria-label', say(name(n))); } }
+  const table = PLACES[k]?.pitch ? k - PLACES[k].side : 0, ring = table ? [3, 2, 1, 0].map(i => table + i) : V.ring ?? [], at = ring.indexOf(k); for (const [el, d, say] of [[V.left, 1, x.left], [V.right, -1, x.right]]) { el.hidden = at < 0; if (at >= 0) { const n = ring[(at + d + ring.length) % ring.length]; el.dataset.k = n; el.classList.toggle('turn', !!table); el.lastChild.textContent = table ? x.turn : name(n); el.setAttribute('aria-label', say(name(n))); } }
   V.el.classList.toggle('with', V.item !== null);
   if (!V.scene) return; const sig = JSON.stringify([app.lang, app.snap.shelves.map(s => [s.id, s.label, s.section, shelfBooks(s)])]); if (sig === V.signs) return; V.signs = sig;
-  V.scene.setSigns(b => { const s = shelfOf(b), n = s ? shelfBooks(s) : 0; return { name: name(b), sub: n ? w.books(n) : w.empty }; }); V.scene.setWords({ add: w.addHere, store: x.inStore, row: (b, r) => w.place(shelfOf(b)?.label ?? b, toRow(r)) });
+  V.scene.setSigns(b => { const n = app.snap.shelves.reduce((m, s) => m + (+s.id === b || PLACES[s.id]?.display === b ? shelfBooks(s) : 0), 0); return { name: whole(b), sub: n ? w.books(n) : w.empty }; }); V.scene.setWords({ add: w.addHere, store: x.inStore, row: (b, r) => w.place(shelfOf(b)?.label ?? b, toRow(r)) });
 }
 function card() {
   const w = W(), f = V.item !== null && find(V.item), b = f && title(f.item.t); V.card.hidden = !b; if (!b) { V.cardSig = ''; return; }
@@ -88,8 +90,8 @@ function card() {
 /** #/shop, #/shop/<bookcase>, #/shop/book/<title>[/<which one of its places>] */
 export function shopScreen(root, a, b, c) {
   V ??= build(); let gone = false, k = null, item = null; const away = to => { queueMicrotask(() => app.swap(to)); return { draw() {} }; };
-  if (a === 'book') { const all = Object.values(app.snap.rows).flat(), i = all.find(x => c && x.id === c) ?? all.find(x => x.id === places(b)[0]?.item) ?? all.find(x => x.t === b), f = i && find(i.id); if (!f || !(+f.s >= 1 && +f.s <= 12)) return away(b ? '#/book/' + encodeURIComponent(b) : '#/shop'); item = f.item.id; k = +f.s; }
-  else if (+a >= 1 && +a <= 12) k = +a; else if (a) return away('#/shop');
+  if (a === 'book') { const all = Object.values(app.snap.rows).flat(), i = all.find(x => c && x.id === c) ?? all.find(x => x.id === places(b)[0]?.item) ?? all.find(x => x.t === b), f = i && find(i.id); if (!f || !PLACES[f.s]) return away(b ? '#/book/' + encodeURIComponent(b) : '#/shop'); item = f.item.id; k = +f.s; }
+  else if (PLACES[a]) k = +a; else if (a) return away('#/shop');
   V.at = k; V.item = item; menu(false); V.hits.hidden = true; if (V.el.parentNode !== root) fill(root, V.el); chrome(); card();
   const show = () => { if (gone) return; chrome(); feed(); fit(); if (item !== null) V.scene.select(item); else V.scene.setView(k); };
   if (V.scene) show(); else open3d().then(show, e => { console.error(e); if (!gone) { V = null; app.no3d = true; app.swap('#/shelves'); } });

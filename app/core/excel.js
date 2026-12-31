@@ -27,7 +27,7 @@ function sheets(s) {
   out.set(TODO, s.steps.map(x => [[null, num(x.from.shelf), x.title, x.n, `صف ${x.from.row} / ${span(x.from)}`, x.to.row, (x.after ?? 'أول الرف') + (later(x) && `\nضعه الآن في صف ${x.to.row}${later(x)}`) + x.room.map((m, k) => `\nأفسح مكانًا أولًا (${k + 1}): انقل من يسار صف ${m.from} الكتب من «${m.first}» إلى «${m.last}» (عددها ${m.n}) إلى أول صف ${m.to} من اليمين، بالترتيب نفسه.`).join(''), x.before ?? 'آخر الرف', x.id, x.id], null]));
   for (const sh of s.shelves) {
     const lines = new Map(); // one line for a title, however many places it stands in on this shelf
-    for (let r = 1; r <= 12; r++) { let p = 1; for (const x of s.rows[`${sh.id}-${r}`] ?? []) { const l = lines.get(x.t) ?? lines.set(x.t, []).get(x.t); l.push({ ...x, r, from: p, to: p + x.n - 1 }); p += x.n; } }
+    for (let r = 1; r <= 15; r++) { let p = 1; for (const x of s.rows[`${sh.id}-${r}`] ?? []) { const l = lines.get(x.t) ?? lines.set(x.t, []).get(x.t); l.push({ ...x, r, from: p, to: p + x.n - 1 }); p += x.n; } }
     if (sh.books || lines.size) out.set(`رف ${sh.id}`, [...lines].map(([id, v]) => { const rs = v.map(x => x.r), st = t(id)?.unclear ? 'unclear' : v.some(x => x.p) ? 'move' : 'ok', ids = v.map(x => x.id);
       const where = v.map(x => steps.get(x.id)).filter(Boolean).map(x => (x.after ? `صف ${x.to.row}: بعد «${x.after}»` : `صف ${x.to.row}: أول الرف`) + later(x)).join('\n');
       return [[new Set(rs).size === 1 ? rs[0] : rs.join('، '), v.map(span).join('، '), t(id)?.t ?? '', t(id)?.a || null, v.reduce((n, x) => n + x.n, 0), STATUS[st], where || null, t(id)?.note ?? null, ids.join(','), ids.join('\n')], COLOUR[st]]; }));
@@ -74,7 +74,7 @@ export async function importShop(file, s, { shelf } = {}) {
     const [, rows] = [...book].sort((a, b) => b[1].length - a[1].length)[0] ?? [, []], { columns: C, first } = findColumns(rows); if (C.title === undefined) throw new Refused('no-title-column');
     for (const r of rows.slice(first)) { const t = text(r[C.title]); if (!t) continue; const sh = C.shelf === undefined ? shelf : western(text(r[C.shelf])).replace(/^(الرف|رف)\s*/, ''), g = f => C[f] === undefined ? undefined : text(r[C[f]]) || undefined, row = whole(r[C.row]);
       if (!sh || !known.has(String(sh))) { say('unknown', `${t}: بلا رف`); continue; }
-      const pr = Number(western(g('price') ?? '').replace(/[^\d.]/g, '')); add({ title: t, author: g('author') ?? '', n: whole(r[C.n]) || 1, shelf: String(sh), row: row >= 1 && row <= 12 ? row : undefined, isbn: g('isbn'), price: pr > 0 ? pr : undefined, pub: g('pub') }, `الرف ${sh}`); }
+      const pr = Number(western(g('price') ?? '').replace(/[^\d.]/g, '')); add({ title: t, author: g('author') ?? '', n: whole(r[C.n]) || 1, shelf: String(sh), row: row >= 1 && row <= 15 ? row : undefined, isbn: g('isbn'), price: pr > 0 ? pr : undefined, pub: g('pub') }, `الرف ${sh}`); }
     return { summary: sum, lines, list };
   }
   for (const [sheet, all] of book) {
@@ -92,14 +92,14 @@ export async function importShop(file, s, { shelf } = {}) {
         if (changed('done') && YES(v.done) && item.get(k)?.p) say('change', `${t}: نُقل`, 'doStep', { id: k });
         if (changed('st') && /^(ال|في ال)?ارشيف$|^archive$/.test(norm(v.st))) { say('remove', `${t}: إلى الأرشيف`, 'archive', { ids: here }); continue; }
         if (changed('r') || changed('p')) { const R = many(v.r), P = many(v.p), R0 = many(was('r')), P0 = many(was('p')), each = (l, i) => l.length === ids.length ? l[i] : l[0]; if (!R.length && !P.length) continue;
-          const to = ids.map((i, q) => [i, each(R, q) ?? each(R0, q), each(P, q) ?? each(P0, q) ?? 1, each(R0, q), each(P0, q)]).filter(([i, a, b, c, d]) => item.has(i) && a >= 1 && a <= 12 && (a !== c || b !== d)); for (const [i, a, b] of to) moves.push({ i, sh, r: a, p: b, t }); }
+          const to = ids.map((i, q) => [i, each(R, q) ?? each(R0, q), each(P, q) ?? each(P0, q) ?? 1, each(R0, q), each(P0, q)]).filter(([i, a, b, c, d]) => item.has(i) && a >= 1 && a <= 15 && (a !== c || b !== d)); for (const [i, a, b] of to) moves.push({ i, sh, r: a, p: b, t }); }
         done.add(k); continue;
       }
       const t = text(r[kind === 'shelf' ? 2 : kind === ARCH ? 1 : 3]); if (kind !== 'shelf' || !t) continue;
       if (!known.has(sh)) { say('unknown', `${t}: لا يوجد رف ${sh}`); continue; }
       const row = many(v.r)[0], pos = many(v.p)[0], n = whole(v.n);
       if (!base) { const have = [...item.values()].filter(x => x.k.split('-')[0] === sh && plainOf(s.titles.get(x.t)).t === plain(t)); if (have.length) { const total = have.reduce((q, x) => q + x.n, 0); if (n !== null && n !== total && have.length === 1) say(n ? 'change' : 'remove', `${t}: ${total} ← ${n}`, 'setCount', { id: have[0].id, n }); continue; } }
-      if (n === 0) continue; add({ title: t, author: v.a, n: n ?? 1, shelf: sh, row: row >= 1 && row <= 12 ? row : undefined, note: v.note || undefined, ...(base && row && pos ? { after: after(sh, row, pos, []) } : {}) }, `الرف ${sh}${row ? `، الصف ${row}` : ''}`);
+      if (n === 0) continue; add({ title: t, author: v.a, n: n ?? 1, shelf: sh, row: row >= 1 && row <= 15 ? row : undefined, note: v.note || undefined, ...(base && row && pos ? { after: after(sh, row, pos, []) } : {}) }, `الرف ${sh}${row ? `، الصف ${row}` : ''}`);
     }
   }
   moves.sort((a, b) => a.sh.localeCompare(b.sh) || a.r - b.r || a.p - b.p); const all = moves.map(m => m.i), prev = new Map();
