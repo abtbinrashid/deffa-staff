@@ -52,9 +52,10 @@ export function joinSame(items) {
 }
 /** plain title -> [id], isbn -> id. titles: Map id -> {t, a, isbn, unclear} */
 export function titleIndex(titles) { const t = new Map(), isbn = new Map(); for (const [id, r] of titles) { if (r.unclear) continue; const k = plain(r.t); t.has(k) ? t.get(k).push(id) : t.set(k, [id]); if (r.isbn) isbn.set(r.isbn, id); } return { t, isbn, titles }; }
-/** Do we know this book? -> title id or null. The number decides first, then title and author. */
+const shareWord = (a, b) => { const B = new Set(plain(b).split(' ')); return plain(a).split(' ').some(w => w.length > 2 && B.has(w)) || plain(a) === plain(b); };
+/** Do we know this book? -> title id or null. The number decides first (unless the titles have nothing in common: a wrong number), then title and author. */
 export function known(ix, x) {
-  if (x.isbn && ix.isbn.has(x.isbn)) return ix.isbn.get(x.isbn);
+  const num = x.isbn && ix.isbn.get(x.isbn); if (num && shareWord(ix.titles.get(num).t, x.t)) return num;
   const a = plain(x.a); let near = null; for (const id of ix.t.get(plain(x.t)) ?? []) { const b = plain(ix.titles.get(id).a); if (a === b) return id; if (!a || !b) near ??= id; }
   return near;
 }

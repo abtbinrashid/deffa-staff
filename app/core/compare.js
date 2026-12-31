@@ -43,7 +43,9 @@ export function match(read, stored, least = .62) {
 export function compareRow(snap, shelf, row, read) {
   const v = snap.rows[`${shelf}-${row}`] ?? [], book = x => ({ id: x.id, title: snap.titles.get(x.t)?.t ?? '', author: snap.titles.get(x.t)?.a ?? '', n: x.n });
   // several copies side by side are read one spine at a time: neighbours that are alike are one entry
-  const R = []; for (const r of read) { const x = { title: r.title ?? r.t ?? '', author: r.author ?? r.a ?? '', n: r.n ?? 1, sure: Number(r.sure ?? 1), pic: r.pic, at: R.length }, l = R.at(-1); if (l && x.title && likeness(l, x) > .9) { l.n += x.n; l.pic ??= x.pic; if (x.sure > l.sure) { l.title = x.title; l.author = x.author; l.sure = x.sure; } } else R.push(x); }
+  // ...unless the list knows both as two books (part 1, part 2)
+  const own = new Set(v.map(x => plain(book(x).title))), two = (a, b) => plain(a.title) !== plain(b.title) && own.has(plain(a.title)) && own.has(plain(b.title));
+  const R = []; for (const r of read) { const x = { title: r.title ?? r.t ?? '', author: r.author ?? r.a ?? '', n: r.n ?? 1, sure: Number(r.sure ?? 1), pic: r.pic, at: R.length }, l = R.at(-1); if (l && x.title && likeness(l, x) > .9 && !two(l, x)) { l.n += x.n; l.pic ??= x.pic; if (x.sure > l.sure) { l.title = x.title; l.author = x.author; l.sure = x.sure; } } else R.push(x); }
   const S = v.map(book), M = match(R, S), by = new Map(M.pairs.map(p => [p.read, p])), items = [];
   const others = M.fresh.length ? Object.keys(snap.rows).filter(k => k !== `${shelf}-${row}`).flatMap(k => snap.rows[k].map(x => ({ ...book(x), k }))).concat([...snap.S.missing].filter(([, d]) => d.off).map(([id, d]) => ({ id, title: snap.titles.get(d.t)?.t ?? '', author: snap.titles.get(d.t)?.a ?? '', n: d.n, k: `${d.shelf}-${d.row}`, off: true }))) : [];
   const taken = new Set();

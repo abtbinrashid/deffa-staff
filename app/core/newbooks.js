@@ -45,7 +45,7 @@ export function newBooks(E, A) {
     const id = newId(), done = [], L = learnThickness(snap().titles, snap().rows, facts(snap()).sections); items = joinSame(items); if (!items.length) throw new Refused('no-title');
     try { for (let i = 0; i < items.length; i += 150) done.push(await E.act('saveList', { id, name, items: items.slice(i, i + 150).map(({ line, odd, have, stock, by, cartons, on, key, state, ...x }) => ({ ...x, w: thickness({ pages: x.pages }, L, x.sec).w, sec: x.sure ? x.sec : undefined, n: Math.min(999, x.n), tid: x.tid ?? null })) })); }
     catch (e) { for (const r of done.reverse()) await r.undo(); throw e; }
-    return { list: id, saved: Promise.all(done.map(r => r.saved)), undo: async () => { for (const r of [...done].reverse()) await r.undo(); } };
+    return { list: id, saved: Promise.all(done.map(r => r.saved)), undo: async () => { const u = []; for (const r of [...done].reverse()) u.push(await r.undo()); return { saved: Promise.all(u.map(x => x.saved)) }; } };
   };
   A.setLine = (id, d) => E.act('setLine', { id, ...d }); A.dropLine = id => E.act('dropLine', { id });
   /** Do one step of carry(). */
