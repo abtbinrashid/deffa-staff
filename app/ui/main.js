@@ -6,7 +6,7 @@ import { authScreen } from './auth.js';
 import { bridge } from './bridge.js';
 
 const root = document.getElementById('app'), arg = new URLSearchParams(location.search);
-app.lang = words[pref('lang')] ? pref('lang') : 'ar'; app.demo = arg.has('demo') ? arg.get('demo') || 'yes' : 'yes'; // until the shop's own private database is connected, only the try-out opens
+app.lang = words[pref('lang')] ? pref('lang') : 'ar'; app.open = document.documentElement.hasAttribute('data-open') && !arg.has('demo'); app.demo = arg.has('demo') ? arg.get('demo') || 'yes' : app.open ? 'noreader' : null; // open: the real list without sign-in, see core/open.js
 let fresh = false, F = null, H = null, P = null, K = null, D = null, state = 'load', screen = null, main = null, hereNow = '', stopLive = null, scrolls = new Map();
 /** The shop's screens come after the door: they are not needed for signing in. */
 let inside; const enter = () => inside ??= Promise.all([import('./find.js'), import('./shelves.js'), import('./spine.js'), import('./work.js'), import('./add.js'), import('./shop.js')]).then(([f, s, p, k, a, d]) => { F = f; D = d; if (app.has3d()) import('../shop3d/scene.js').catch(() => {}); H = s; P = p; K = k; a.catchScanner(code => { if (!app.snap || document.querySelector('dialog.full,dialog.cam:not(.scancam)')) return; if (app.onScan) return app.onScan(code); closeAll(); a.scanned(code); }); }, e => { inside = null; throw e; });
@@ -78,7 +78,8 @@ async function start() {
   document.addEventListener('keydown', e => { if (e.key === '/' && main && !e.target.matches('input,textarea,select') && !document.querySelector('dialog[open]')) { e.preventDefault(); location.hash = '#/find'; setTimeout(() => document.getElementById('q')?.focus(), 30); } });
   if ('serviceWorker' in navigator && !app.demo && isSecureContext) { if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { fresh = true; }); navigator.serviceWorker.register('sw.js').catch(() => {}); }
   try {
-    if (app.demo) app.store = bridge((await import('../core/store.demo.js')).createStore({ role: arg.get('as') || 'owner' }), { demo: true });
+    if (app.open) app.store = bridge(await (await import('../core/open.js')).createOpenStore());
+    else if (app.demo) app.store = bridge((await import('../core/store.demo.js')).createStore({ role: arg.get('as') || 'owner' }), { demo: true });
     else {
       let config = null; try { config = (await import('../config.js')).default; } catch { /* not connected yet */ }
       if (!config?.firebase) return authScreen(root, 'config');

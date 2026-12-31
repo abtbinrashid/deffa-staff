@@ -13,7 +13,7 @@ export class Memory {
     const p = this.lock.then(async () => {
       if (this.delay) await wait(this.delay); if (this.down) throw Object.assign(new Error('offline'), { offline: true });
       const puts = [], out = await f({ get: async p => structuredClone(this.docs.get(p) ?? null), set: (p, d) => puts.push([p, structuredClone({ ...d, by, at: Date.now() })]) });
-      for (const [p, d] of puts) this.docs.set(p, d);
+      for (const [p, d] of puts) this.docs.set(p, d); this.keep?.(puts);
       for (const cb of this.listeners) cb(puts.filter(([p]) => !/^(log|pics|sales)\//.test(p)));
       return out;
     });
@@ -21,11 +21,11 @@ export class Memory {
   }
 }
 
-export function createDemoStore({ memory = new Memory(), delay = 0, books = true, role = 'out' } = {}) {
+export function createDemoStore({ memory = new Memory(), delay = 0, books = true, role = 'out', picture = null } = {}) {
   memory.delay = delay; let me = null, subs = new Set(), state = 'out';
   if (!memory.members) memory.members = new Map([['u-owner', { name: 'نورة', email: 'owner@example.test', role: 'owner', at: Date.now() - 9e8 }], ['u-staff', { name: 'سالم', email: 'staff@example.test', role: 'staff', at: Date.now() - 5e8 }], ['u-wait', { name: 'هدى', email: 'waiting@example.test', role: 'waiting', at: Date.now() - 3e6 }]]);
   if (books && !memory.docs.size) seed(memory);
-  const E = new Engine({ commit: (e, book) => memory.transaction(me.uid, tx => commit(tx, e, book, me.name)), pic: async id => memory.docs.get('pics/' + id)?.d ?? null });
+  const E = new Engine({ commit: (e, book) => memory.transaction(me.uid, tx => commit(tx, e, book, me.name)), pic: async id => memory.docs.get('pics/' + id)?.d ?? await picture?.(id) ?? null });
   memory.listeners.add(list => { if (E.ready) E.absorb(structuredClone(list)); });
   const tell = () => { for (const cb of subs) cb({ state, me: me && { ...me } }); };
   const enter = uid => {
