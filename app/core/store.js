@@ -79,13 +79,14 @@ export function createStore({ config, emulator, name } = {}) {
     if (!off.length) listen(me); else E.me = me;
     local?.saveMe(me); E.snap = null; set(me.role, me);
   }
-  /** First visit with a checked address: the manager named in the database comes in as owner, everybody else as a request. */
+  /** First visit with a checked address: an owner named in the database comes in as owner, everybody else as a request. */
   function arrive(u) {
     arrive.tried = u.uid; // once: a refusal is final until the page is opened again or the person presses the button
     return arrive.now ??= (async () => {
       await loadDb(); await u.getIdToken(true); const mail = u.email.toLowerCase(), name = (u.displayName ?? '').trim().slice(0, 60) || mail.split('@')[0].slice(0, 60);
-      const come = role => { const b = F.writeBatch(db), at = F.serverTimestamp(); b.set(F.doc(db, 'members/' + u.uid), { name, email: mail, role, at }); b.set(F.doc(db, 'asked/' + mail), { uid: u.uid, at }); if (role === 'owner') b.update(F.doc(db, 'access/owner'), { claimed: u.uid }); return b.commit(); };
-      try { await come('owner'); } catch (e) { if (!DENIED(e?.code)) throw e; await come('waiting').catch(x => { if (!DENIED(x?.code)) throw x; if (user?.uid === u.uid && E.meNow?.role === 'waiting' && !E.meNow.asked) set('waiting', { ...E.meNow, closed: true }); }); }
+      const come = (role, slot) => { const b = F.writeBatch(db), at = F.serverTimestamp(); b.set(F.doc(db, 'members/' + u.uid), { name, email: mail, role, at }); b.set(F.doc(db, 'asked/' + mail), { uid: u.uid, at }); if (slot) b.update(F.doc(db, 'access/' + slot), { claimed: u.uid }); return b.commit(); };
+      const claim = slot => come('owner', slot).then(() => true, e => { if (DENIED(e?.code) || e?.code === 'not-found') return false; throw e; });
+      if (!await claim('owner') && !await claim('owner2')) { await come('waiting').catch(x => { if (!DENIED(x?.code)) throw x; if (user?.uid === u.uid && E.meNow?.role === 'waiting' && !E.meNow.asked) set('waiting', { ...E.meNow, closed: true }); }); }
     })().catch(e => console.warn(e?.code ?? e?.name)).finally(() => { arrive.now = null; });
   }
   async function checkMe() { try { await loadDb(); reads++; const s = await F.getDoc(F.doc(db, 'members/' + user.uid)); known(s.exists() ? s.data() : null, user); } catch (e) { if (DENIED(e?.code)) shut('removed'); } }

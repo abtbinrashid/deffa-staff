@@ -48,7 +48,7 @@ export function review({ items, blobs = [], urls: given, shelf, row, after, whol
       const it = chosen(), n = it.reduce((a, x) => a + x.n, 0), b = body.querySelector('.main');
       const r = await act(() => jobId ? app.store.acceptJob(jobId, it, { mode }) : app.store.addItems(shelf, row, it, { after }), null, b); if (r) finish(r, w.added(n, shelfName(shelf), row));
     }
-    function finish(r, text) { saved = true; d.close(); app.go(back ?? `#/shelf/${encodeURIComponent(shelf)}/${row}`); toast(text, { undo: r?.undo && (() => r.undo()) }); }
+    function finish(r, text) { saved = true; d.close(); app.go(back ?? (app.has3d() && +shelf <= 12 && /^(#\/shop|$)/.test(location.hash) ? '#/shop/' + shelf : `#/shelf/${encodeURIComponent(shelf)}/${row}`)); toast(text, { undo: r?.undo && (() => r.undo()) }); }
     function check() {
       const there = app.snap.rows[`${shelf}-${row}`] || [], c = app.store.compareRow(shelf, row, chosen()), k = w.check, pick = x => c.items.filter(i => i.kind === x), li = (x, sub) => h('li', null, t(x.title || w.unclear, 'ti'), sub && h('small', { class: 'am' }, sub));
       const part = (h2, rows, cls) => rows.length > 0 && h('section', { class: 'cmp ' + cls }, h('h3', null, h2, h('b', null, rows.length)), h('ul', null, rows)), bad = c.missing.length + c.items.filter(x => x.kind !== 'same').length;

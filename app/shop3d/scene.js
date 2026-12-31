@@ -1,0 +1,113 @@
+// The window into the shop: one standing point in the middle, one straight before each bookcase. Names over the bookcases, a plus on every
+// shelf, and a closer look at one book. Books come from books.js, the empty room from room.js. Nothing is drawn unless something changed.
+import * as THREE from './three.js';
+import { createBooks, clamp, lerp, ease } from './books.js';
+import { createRoom, RING } from './room.js';
+import { PLACES } from './data.js';
+export { RING };
+export const STORE = 12;
+const LOOK = .035;
+
+export function createScene({ canvas, over, picture, onCase, onBook, onAdd, onStore, onShown }) {
+  const places = structuredClone(PLACES), calm = matchMedia('(prefers-reduced-motion: reduce)'), ids = Object.keys(places).map(Number);
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(46, 1, .05, 40), V = (x, y, z) => new THREE.Vector3(x, y, z), P3 = V(0, 0, 0); scene.background = new THREE.Color('#d9d0c1');
+  const B = createBooks({ places, renderer, picture, onChange: () => invalidate() }); scene.add(B.group);
+  let view = 'shop', sel = null, ready = false, shown = false, titleOf = () => '';
+
+  // ---------- plain boards, only when a picture of the room could not be fetched
+  let boards = null; function drawBoards() {
+    if (boards) { boards.visible = true; return; } const M = [], C = [], O = new THREE.Object3D(), wood = new THREE.Color('#a8917c'), dark = new THREE.Color('#6f5d4e'), add = (b, x0, x1, y0, y1, z0, z1, c) => { O.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); O.scale.set(x1 - x0, y1 - y0, z1 - z0); O.updateMatrix(); M.push(O.matrix.clone().premultiply(B.matAt(b, (x0 + x1) / 2))); C.push(c); };
+    for (const p of B.cases) { for (const r in p.rows) for (const [a, b] of p.seg[r]) { const n = p.bend ? Math.ceil((b - a) / .12) : 1, d = (b - a) / n; for (let i = 0; i < n; i++) { add(p.id, a + i * d, a + (i + 1) * d, p.rows[r] - .04, p.rows[r], -.3, 0, wood); add(p.id, a + i * d, a + (i + 1) * d, p.rows[r], p.rows[r] + .295, -.31, -.3, dark); } }
+      if (!p.bend) { add(p.id, p.x0 + .003, p.x1 - .003, .1, p.door[1], -.03, 0, wood); for (const x of [p.x0 - .02, p.x1]) add(p.id, x, x + .02, .1, 2.55, -.31, .002, wood); } }
+    boards = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), M.length); M.forEach((m, i) => { boards.setMatrixAt(i, m); boards.setColorAt(i, C[i]); }); boards.frustumCulled = false; scene.add(boards);
+  }
+  const first = () => { if (!shown) { shown = true; onShown(); } };
+  const room = createRoom({ renderer, scene, cam, onLoad() { if (boards) boards.visible = false; invalidate(); requestAnimationFrame(first); }, onMiss() { drawBoards(); invalidate(); first(); } });
+
+  // ---------- standing points
+  const stands = { shop: { p: [-3.6, 1.62, 2.85], yaw: -.35, pitch: -.06, fov: 66, free: true } };
+  for (const p of B.cases) stands['shelf' + p.id] = { case: p.id, p: V(p.mid, 1.36, p.bend ? 2.6 : Math.min(2.5, p.room)).applyMatrix4(p.M).toArray(), yaw: p.yaw };
+  { const s = room.start(); for (const k in s) Object.assign(stands[k], s[k]); }
+  const viewCase = () => +(/^shelf(\d+)$/.exec(view)?.[1] ?? 0);
+
+  // ---------- on top of the picture: one name for a book, a plus for each shelf, names over the bookcases
+  const layer = c => { const d = document.createElement('div'); d.className = c; over.append(d); return d; }, chipBox = layer('chips3'), plusBox = layer('plus3'), labBox = layer('labs3');
+  const project = (b, x, y, z) => B.toWorld(b, P3.set(x, y, z)).project(cam), sx = () => (P3.x + 1) / 2 * W, sy = () => (1 - P3.y) / 2 * H;
+  let lab = null, words = { add: '', store: String, row: String };
+  function label(text, at) { lab?.el.remove(); lab = null; if (!text) return; const el = document.createElement('div'); el.className = 'lab3'; el.dir = 'auto'; el.textContent = text; labBox.append(el); lab = { el, at }; }
+  function placeLabel() { const q = lab.at(); if (!q) { lab.el.style.visibility = 'hidden'; return; } project(...q); lab.el.style.visibility = P3.z > 1 ? 'hidden' : ''; const w = lab.w ??= lab.el.offsetWidth, h = lab.h ??= lab.el.offsetHeight, x = clamp(sx() - w / 2, 6, Math.max(6, W - w - 6)), y = clamp(sy() - h - 8, pad.t + 4, H - pad.b - h - 4); lab.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; }
+  let plus = [];
+  function drawPlus() {
+    plusBox.replaceChildren(); plus = []; const b = viewCase(); if (!b || !ready || sel !== null || !B.S.rows) return invalidate();
+    for (const q of B.spots(b)) { const el = document.createElement('button'); el.type = 'button'; el.className = 'at-' + q.kind; el.dataset.r = q.r; el.title = words.add; el.setAttribute('aria-label', `${words.add}: ${words.row(b, q.r)}`); el.innerHTML = '<i></i>'; el.onclick = () => onAdd(b, q.r); plusBox.append(el); const p = { q, el }; if (q.kind === 'store' && q.n) { const t = document.createElement('button'); t.type = 'button'; t.className = 'tag'; t.textContent = words.store(q.n); t.onclick = () => onStore(b); plusBox.append(t); p.tag = t; } plus.push(p); }
+    invalidate();
+  }
+  function placePlus() { for (const { q, el, tag } of plus) { project(q.b, q.x, q.y, q.z); const x = clamp(sx(), 20, W - 20), y = sy(), on = !glide && P3.z < 1 && Math.abs(sx() - x) < 40 && y > pad.t && y < H - pad.b + 30; el.style.display = on ? '' : 'none'; if (on) el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; if (tag) { project(q.b, q.tx, q.y, q.z); tag.style.display = on ? '' : 'none'; tag.style.transform = `translate(${sx().toFixed(1)}px,${sy().toFixed(1)}px) translate(-50%,-50%)`; } } }
+  const chips = new Map(); for (const b of ids) { const el = document.createElement('button'); el.type = 'button'; el.dataset.k = b; el.onclick = () => onCase(b); el.style.display = 'none'; chipBox.append(el); chips.set(b, el); }
+  function setSigns(f) { for (const [k, b] of chips) { const n = f(k); b.innerHTML = '<b></b><i></i>'; b.firstChild.textContent = n.name; b.lastChild.textContent = n.sub; b.w = b.h_ = 0; } invalidate(); }
+  function placeChips() { // the nearest bookcase keeps its place; a name that would lie on another steps down
+    const show = view === 'shop' && !glide, used = [], list = [];
+    for (const [k, el] of chips) { const p = places[k]; project(k, p.mid, 2.62, .03); const x = sx(), y = sy(), on = show && P3.z < 1 && x > 20 && x < W - 20 && Math.abs(P3.y) < 1.2; el.style.display = on ? '' : 'none'; if (on) list.push({ el, x, y, d: P3.set(p.mid, 1.4, 0).applyMatrix4(p.M).distanceTo(cam.position) }); }
+    for (const c of list.sort((a, b) => a.d - b.d)) { const w = c.el.w ||= c.el.offsetWidth, h = c.el.h_ ||= c.el.offsetHeight, x = clamp(c.x - w / 2, 6, Math.max(6, W - w - 6)); let y = clamp(c.y - h - 6, pad.t + 4, H - pad.b - 40); for (let i = 0; i < 8; i++) { const o = used.find(o => x < o[0] + o[2] + 4 && x + w + 4 > o[0] && y < o[1] + o[3] + 4 && y + h + 4 > o[1]); if (!o) break; y = o[1] + o[3] + 5; } used.push([x, y, w, h]); c.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; }
+  }
+
+  // ---------- camera: turns its head in the middle; before a bookcase always straight on, only the picture slides
+  let W = 1, H = 1, pad = { t: 0, b: 0 }, glide = null, userCam = false, at = stands.shop; const cur = { x: 0, y: 1.4, z: 3, yaw: 0, pitch: 0, fov: 46, sx: 0, sy: 0 }, goal = { ...cur }, near1 = (a, b) => b + Math.atan2(Math.sin(a - b), Math.cos(a - b)), perPx = c => 2 * Math.tan(c.fov * Math.PI / 360) / H;
+  function fence(c) { c.fov = clamp(c.fov, at.free ? 22 : 9, 84); c.pitch = clamp(c.pitch, -.6, .5); if (!at.free) { c.yaw = near1(at.yaw, c.yaw); c.pitch = 0; c.sx = clamp(c.sx, -.7, .7); c.sy = clamp(c.sy, -.65, .65); } return c; }
+  function frame(st, pts) {
+    const c = { x: st.p[0], y: st.p[1], z: st.p[2], yaw: st.yaw, pitch: 0, fov: 50, sx: 0, sy: 0 }, fw = Math.max(120, W - 16) / H, fh = Math.max(120, H - pad.t - pad.b - 12) / H, v = V(0, 0, 0), q = new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), -st.yaw); let l = 9, m = -9, n = 9, o = -9;
+    for (const p of pts) { v.copy(p); v.x -= c.x; v.y -= c.y; v.z -= c.z; v.applyQuaternion(q); const k = Math.max(.05, -v.z); l = Math.min(l, v.x / k); m = Math.max(m, v.x / k); n = Math.min(n, v.y / k); o = Math.max(o, v.y / k); }
+    c.sx = (l + m) / 2; c.sy = (n + o) / 2; c.fov = clamp(2 * Math.atan(Math.max((m - l) / fw, (o - n) / fh) / 2) * 180 / Math.PI, 9, 84); return c;
+  }
+  const rect = (b, x0, x1, y0, y1) => { const n = places[b].bend ? 6 : 1, out = []; for (let i = 0; i <= n; i++) for (const y of [y0, y1]) out.push(B.toWorld(b, V(lerp(x0, x1, i / n), y, 0))); return out; };
+  function viewCam() {
+    const st = at = stands[view]; if (st.free) return { x: st.p[0], y: st.p[1], z: st.p[2], yaw: st.yaw, pitch: st.pitch, sx: 0, sy: 0, fov: W < H * .8 ? 84 : st.fov };
+    const p = places[st.case], low = Object.keys(B.S.state?.current[p.id] ?? {}).some(r => +r !== STORE && p.rows[r] === undefined); return frame(st, rect(p.id, p.x0 - .11, p.x1 + .05, low ? 0 : .12, Math.max(...Object.values(p.rows)) + .3));
+  }
+  function closeUp(e) { const m = Math.max(0, (.42 - (e.x1 - e.x0)) / 2); return frame(at, rect(e.b, e.x0 - m, e.x1 + m, e.y - .05, e.y + .4)); }
+  function glideTo(c, ms = 900) { c.yaw = near1(c.yaw, cur.yaw); const far = Math.hypot(c.x - cur.x, c.z - cur.z) > .05; if (far) room.onStand(view); Object.assign(goal, c); userCam = false; if (calm.matches || !ms || far || !shown) { Object.assign(cur, goal); glide = null; } else glide = { t0: performance.now(), ms, from: { ...cur }, to: { ...goal } }; invalidate(); }
+  function applyCam() { cam.position.set(cur.x, cur.y, cur.z); cam.rotation.set(cur.pitch, cur.yaw, 0, 'YXZ'); cam.fov = cur.fov; cam.aspect = W / H; const u = 1 / perPx(cur); cam.setViewOffset(W, H, cur.sx * u, -(pad.t - pad.b) / 2 - cur.sy * u, W, H); cam.updateMatrixWorld(); room.onCamera(cam); }
+  function drag(dx, dy) { glide = null; const k = perPx(goal); if (at.free) { goal.yaw += Math.atan(dx * k); goal.pitch += Math.atan(dy * k); } else { goal.sx -= dx * k; goal.sy += dy * k; } fence(goal); if (!at.free) Object.assign(cur, goal); userCam = true; invalidate(); }
+  function zoomAt(px, py, f) { glide = null; const x = px - W / 2, y = (H + pad.t - pad.b) / 2 - py, a = perPx(goal); goal.fov *= f; fence(goal); const b = perPx(goal); if (at.free) { goal.yaw -= Math.atan(x * a) - Math.atan(x * b); goal.pitch += Math.atan(y * a) - Math.atan(y * b); } else { goal.sx += x * (a - b); goal.sy += y * (a - b); } fence(goal); userCam = true; invalidate(); }
+
+  // ---------- pointer
+  const ptr = new Map(), ray = new THREE.Raycaster(); let moved = 0, pinch = null, hoverAt = null; const aim = (x, y) => { ray.setFromCamera(new THREE.Vector2(x / W * 2 - 1, 1 - y / H * 2), cam); return ray.ray; }, xy = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const seen = b => { const c = viewCase(); return b && (!c || b.at === c) ? b : null; }; // before a bookcase only its own books answer; the next one opens as a whole
+  function setHover(b) { if (b === B.hover) return; B.setHover(b); canvas.classList.toggle('hit', !!b); if (sel === null) label(b && titleOf(b.g), () => [b.at, b.pos.x, b.pos.y + b.h, b.pos.z]); }
+  canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); ptr.set(e.pointerId, xy(e)); moved = ptr.size === 1 ? 0 : 99; pinch = null; });
+  canvas.addEventListener('pointermove', e => {
+    const p = xy(e), o = ptr.get(e.pointerId); if (!o) { if (e.pointerType === 'mouse') { hoverAt = p; invalidate(); } return; } const dx = p[0] - o[0], dy = p[1] - o[1]; ptr.set(e.pointerId, p);
+    if (ptr.size === 1) { moved += Math.hypot(dx, dy); if (moved > 6) { canvas.classList.add('drag'); setHover(null); drag(dx, dy); } }
+    else { const [a, b] = [...ptr.values()], q = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }; if (pinch) { zoomAt(q.x, q.y, pinch.d / Math.max(20, q.d)); drag(q.x - pinch.x, q.y - pinch.y); } pinch = q; }
+  });
+  function click(px, py) { const r = aim(px, py), b = seen(B.pick(r)); if (b) return onBook(b.g, b.at); if (sel !== null) return onBook(null, viewCase()); const c = B.caseAt(r, 0); if (c && c.id !== viewCase()) onCase(c.id); }
+  const up = e => { const had = ptr.delete(e.pointerId); pinch = null; canvas.classList.remove('drag'); if (had && e.type === 'pointerup' && moved <= 6 && e.button === 0) click(...xy(e)); };
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up); canvas.addEventListener('pointerleave', () => { hoverAt = null; setHover(null); invalidate(); }); canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('wheel', e => { e.preventDefault(); const u = e.deltaMode === 1 ? 16 : 1; zoomAt(...xy(e), Math.exp(clamp(e.deltaY * u, -160, 160) * (e.ctrlKey ? .008 : .0016))); }, { passive: false });
+
+  // ---------- what is shown
+  const home = g => { const c = B.S.state?.current; for (const b in c) for (const r in c[b]) if (c[b][r].includes(g)) return { b: +b, r: +r }; return null; };
+  function setView(b) { const v = b ? 'shelf' + b : 'shop', same = v === view; clearSel(); if (same && ready && !userCam) { drawPlus(); return glideTo(viewCam(), 700); } view = v; setHover(null); glideTo(viewCam()); drawPlus(); }
+  function clearSel() { if (sel === null) return; const g = sel; sel = null; B.S.sel = null; label(null); B.setFocus([]); for (const b of B.bookOf(g)) { const p = B.S.target.get(b); if (p) B.send(b, p, { ms: 400 }); } }
+  function select(g) { // go to the book, bring it a little forward, let the others step back
+    const h = home(g); if (!h) return false; if (sel !== null && sel !== g) clearSel(); const v = 'shelf' + h.b, e = B.extent(g); sel = g; B.S.sel = g; setHover(null); view = v; at = stands[v]; drawPlus();
+    if (!e) { glideTo(viewCam()); const q = B.spot(h.b, STORE, null); label(titleOf(g), () => [h.b, q.x, q.y + .1, .03]); return true; } // behind the cupboard doors
+    B.setFocus([g]); for (const b of B.bookOf(g)) { const p = B.S.target.get(b); if (p) B.send(b, { ...p, z: p.z + LOOK }, { ms: 450 }); } glideTo(closeUp(e)); label(titleOf(g), () => { const x = B.extent(g); return x && [x.b, x.x, x.y + x.h, .02]; }); return true;
+  }
+  let flashT = 0; function flash(gids) { if (sel !== null || !gids.length) return; clearTimeout(flashT); B.setFocus(gids, .45); if (gids.length === 1) label(titleOf(gids[0]), () => { const x = B.extent(gids[0]); return x && [x.b, x.x, x.y + x.h + .012, x.z]; }); flashT = setTimeout(() => { if (sel === null) { B.setFocus([]); label(null); } }, 4000); }
+  function setState(s, names) { titleOf = names; const first_ = !ready; B.setState(s); ready = true; const keep = sel; B.show(B.nowRows(), { still: first_ || !canvas.isConnected }); if (keep !== null) { if (home(keep)) for (const b of B.bookOf(keep)) { const p = B.S.target.get(b); if (p) B.send(b, { ...p, z: p.z + LOOK }, { ms: 450 }); } } drawPlus(); if (first_) { room.onStand(view); Object.assign(goal, viewCam()); Object.assign(cur, goal); } invalidate(); }
+
+  // ---------- drawing, only when something changes and only while the shop is on screen
+  let raf = 0, last = 0, ms = 0, frames = 0; const invalidate = () => { if (!raf && canvas.isConnected) raf = requestAnimationFrame(tick); }, approach = (k, r) => { const d = goal[k] - cur[k]; if (Math.abs(d) < 1e-4) { cur[k] = goal[k]; return false; } cur[k] += d * r; return true; };
+  function tick(now) {
+    raf = 0; if (!canvas.isConnected) return; frames++; const t0 = performance.now(), dt = Math.min(.05, (now - last) / 1000 || .016); last = now; let live = false; const q = calm.matches ? 1 : 1 - Math.exp(-dt * 11);
+    if (glide) { const g = glide, t = clamp((now - g.t0) / g.ms, 0, 1), k = ease(t); for (const i in cur) cur[i] = lerp(g.from[i], g.to[i], k); if (t >= 1) { glide = null; Object.assign(cur, goal); } live = true; } else for (const i in cur) live = approach(i, q) || live;
+    applyCam(); if (hoverAt && !ptr.size) { if (glide) setHover(null); else setHover(B.busy() ? null : seen(B.pick(aim(...hoverAt)))); hoverAt = null; }
+    live = B.step(now, dt) || live; const dim = lerp(1, B.dim.value, .8); room.onDim(dim); boards?.material.color.setScalar(dim); B.look(cam, W, H, live); renderer.render(scene, cam); if (lab) placeLabel(); if (plus.length) placePlus(); placeChips(); ms = performance.now() - t0; if (live) invalidate();
+  }
+  function resize(p) { if (p) pad = p; const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return; if (w !== W || h !== H) { W = w; H = h; renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(W, H, false); } if (ready && !userCam) { const e = sel !== null && B.extent(sel); const c = e ? closeUp(e) : viewCam(); c.yaw = near1(c.yaw, cur.yaw); Object.assign(goal, c); if (glide) Object.assign(glide.to, c); } invalidate(); }
+  canvas.addEventListener('webglcontextrestored', invalidate);
+  return { ids, resize, setView, select, setState, setSigns, flash, invalidate, setWords(w) { words = w; drawPlus(); }, turn(d) { if (view !== 'shop') return; goal.yaw += d; userCam = true; invalidate(); }, clear() { clearSel(); B.setState({ current: {}, groups: [] }); B.show({}, { still: true }); invalidate(); },
+    get shown() { return shown; }, get view() { return viewCase(); }, get sel() { return sel; }, screen(g) { const e = B.extent(g); if (!e) return null; project(e.b, e.x, e.y + e.h / 2, e.z); return [sx(), sy()]; }, info: () => ({ frames, ms, live: !!raf, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, textures: renderer.info.memory.textures, ...B.info() }) };
+}

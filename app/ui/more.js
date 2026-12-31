@@ -1,7 +1,7 @@
 // People, Excel, labels, cashier, settings.
 import { app, W, h, fill, t, btn, icon, act, title, sheet, toast, pref, pickFile, saveFile, wait, today, field, why } from './dom.js';
 import { face, alt } from './spine.js';
-import { shelfBooks, rowItems } from './shelves.js';
+import { shelfBooks, rowItems, rowsFor } from './shelves.js';
 import { places } from './find.js';
 
 export function moreScreen(root, kind, arg) {
@@ -54,7 +54,7 @@ function cashier(body) {
 function labels(body, one) {
   const w = W(), l = w.lb, on = new Set(one ? [one] : []), S = app.snap.shelves.filter(shelfBooks); let s = one ? S.find(x => String(x.id) === String(places(one)[0]?.shelf)) || S[0] : S[0];
   const chips = h('div', { class: 'chips', dir: 'rtl', role: 'radiogroup', 'aria-label': w.shelf }), list = h('ul', { class: 'wlist lab' }), go = btn('', 'main', print, 'tag'), all = h('input', { type: 'checkbox' });
-  const ids = () => { const o = []; for (let r = 1; r <= (s?.rows || 6); r++) for (const i of rowItems(s.id, r)) if (!o.includes(i.t)) o.push(i.t); return o; };
+  const ids = () => { const o = []; for (const r of s ? rowsFor(s) : []) for (const i of rowItems(s.id, r)) if (!o.includes(i.t)) o.push(i.t); return o; };
   const say = () => { go.querySelector('span').textContent = on.size ? l.print(on.size) : l.printNone; go.disabled = !on.size; all.checked = ids().every(i => on.has(i)); };
   const tick = (b, lab) => h('label', { class: 'tick' }, b, h('i', { 'aria-hidden': 'true' }, icon('check', 20)), lab);
   function paint() {

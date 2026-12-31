@@ -9,10 +9,10 @@ export const spotText = c => { const w = W(); if (!c.shelf) return ''; const p =
 export function add(c = {}) {
   const w = W(); if (c.titleId || c.title && !c.shelf) return typeSheet(c);
   return sheet(w.addTitle, (box, close) => {
-    const go = f => () => { close(); f(); }, big = (l, s, ic, f) => h('button', { type: 'button', class: 'bigopt', onclick: go(f) }, icon(ic, 44), h('b', null, l), h('small', null, s));
-    box.append(c.shelf ? h('p', { class: 'sub nm' }, spotText(c)) : '', h('div', { class: 'bigopts' }, big(w.oneBook, w.oneBookHow, 'cam', () => capture({ ...c, kind: 'one' })), big(w.wholeRow, w.wholeRowHow, 'video', () => capture({ ...c, kind: 'row' }))),
-      !c.row && h('button', { type: 'button', class: 'newopt', onclick: go(() => app.go('#/new')) }, icon('box', 34), h('b', null, w.nw.title), h('small', null, w.nw.how)),
-      h('div', { class: 'opts' }, btn(w.type, 'sec', go(() => typeSheet(c)), 'pen'), btn(w.scanIt, 'sec', go(() => scan(c)), 'scan')));
+    // pictures, not words: video first and largest, it is how most rows come in. The words stay as labels for screen readers and on hover.
+    const go = f => () => { close(); f(); }, pick = (name, ic, f, cls = '', size = 40) => h('button', { type: 'button', class: ('addic ' + cls).trim(), title: name, 'aria-label': name, onclick: go(f) }, icon(ic, size));
+    fill(box, c.shelf ? h('p', { class: 'sub nm' }, spotText(c)) : null, h('div', { class: 'addics' }, pick(w.wholeRow, 'video', () => capture({ ...c, kind: 'row' }), 'first', 92), pick(w.oneBook, 'cam', () => capture({ ...c, kind: 'one' })), pick(w.type, 'pen', () => typeSheet(c)), pick(w.scanIt, 'scan', () => scan(c))),
+      !c.row && h('button', { type: 'button', class: 'newopt', onclick: go(() => app.go('#/new')) }, icon('box', 34), h('b', null, w.nw.title), h('small', null, w.nw.how)));
   }, { cls: 'adds' });
 }
 
@@ -74,9 +74,11 @@ export function typeSheet(c = {}) {
 }
 /** «منشورات ضفة» have a shelf of their own. */
 export const ownShelf = () => app.snap.shelves.find(s => app.store.isOwnHouse({ pub: s.section || '' }));
+/** Added from the shop: stay in the shop and watch it arrive. */
+export const inShop = () => app.has3d() && /^(#\/shop|$)/.test(location.hash);
 function landed(b, r) {
   const w = W(), id = r?.titleId, p = (id && places(id).find(x => String(x.shelf) === String(b.shelf))) || b; app.lastShelf = b.shelf;
-  app.go(`#/shelf/${encodeURIComponent(p.shelf)}/${p.row || 1}${id ? '/' + encodeURIComponent(id) : ''}`);
+  if (inShop() && +p.shelf <= 12) app.go('#/shop/' + p.shelf); else app.go(`#/shelf/${encodeURIComponent(p.shelf)}/${p.row || 1}${id ? '/' + encodeURIComponent(id) : ''}`);
   toast(w.added(b.n, shelfName(p.shelf), p.row || 1), { undo: r?.undo && (() => r.undo()) });
 }
 

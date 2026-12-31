@@ -1,6 +1,7 @@
 // What the shop knows and every way it can change, with no server in it. Each op reads and writes through a Draft,
 // so one change is one patch: {rows, titles, docs} before and after. The server store runs the same ops in a transaction.
 import { plain, ownHouse, western } from './norm.js';
+import { rowCm } from './layout.js';
 import * as O from './order.js';
 import { shopCode, isbn13 } from './codes.js';
 import { lessons } from './arrivals.js';
@@ -84,7 +85,7 @@ export function shelfView(rowsByKey, s, title) {
       G.set(x.id, { t: t?.t ?? '', x: !!t?.unclear, n: x.n, w: (x.w ?? t?.w ?? COPY_CM) * x.n }); return x.id;
     });
   }
-  return { rows, G, waiting, items };
+  G.cap = r => rowCm(s, r); return { rows, G, waiting, items };
 }
 function open(D, s) { D.shelf(s); return shelfView(Object.fromEntries(D.keysOf(s).map(k => [k, D.row(k)])), s, t => D.title(t)); }
 function close(D, s, V) {
@@ -158,7 +159,7 @@ export const OPS = {
   addBook(D, a) {
     const n = count(a.n ?? 1, 1), s = String(a.shelf); D.shelf(s);
     const wish = a.row === undefined || a.row === null ? undefined : goodRow(a.row), tid = giveTitle(D, a), V = open(D, s);
-    if (a.after === undefined && !a.at) {
+    if (a.after === undefined && !a.at && !O.aside(wish)) {
       const twin = O.flat(V.rows).find(i => V.items.get(i).t === tid && !V.waiting.has(i));
       if (twin) { const w = D.where(twin); OPS.setCount(D, { id: twin, n: w.it.n + n }); forgetMissing(D, twin); return { item: twin, titleId: tid, joined: true }; }
     }

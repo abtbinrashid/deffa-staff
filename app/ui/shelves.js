@@ -5,7 +5,9 @@ import { miniCase } from './map.js';
 import { places } from './find.js';
 const count = items => items.reduce((n, i) => n + i.n, 0);
 export const rowItems = (s, r) => app.snap.rows[`${s}-${r}`] || [];
-export const shelfBooks = s => { let n = 0; for (let r = 1; r <= (s.rows || 6); r++) n += count(rowItems(s.id, r)); return n; };
+/** Its rows from the top; the top board and the cupboard only when something is in them. */
+export const rowsFor = s => { const n = s.rows || 6, v = [...Array(Math.min(n, 10)).keys()].map(i => i + 1); for (let r = v.length + 1; r < 11; r++) if (rowItems(s.id, r).length) v.push(r); if (rowItems(s.id, 11).length || n > 10) v.unshift(11); if (rowItems(s.id, 12).length || n > 11) v.push(12); return v; };
+export const shelfBooks = s => rowsFor(s).reduce((n, r) => n + count(rowItems(s.id, r)), 0);
 
 /** All sections in one drop-down: opens any bookcase directly. */
 export function sectionMenu(now) {
@@ -14,9 +16,8 @@ export function sectionMenu(now) {
 }
 export function shelvesScreen(root) {
   const body = h('div', { class: 'cases' }); let sig = '';
-  const link3d = btn(W().view3d, 'sec', () => app.shop3d(), 'cube', { hidden: true });
+  const link3d = app.has3d() && h('a', { class: 'sec', href: '#/shop' }, icon('cube'), h('span', null, W().view3d));
   fill(root, h('div', { class: 'page wide' }, h('div', { class: 'pagehead' }, h('h1', null, W().allShelves), link3d, sectionMenu()), body));
-  app.has3d().then(y => { link3d.hidden = !y; });
   function draw() {
     const w = W(), S = app.snap, now = JSON.stringify([S.shelves, S.shelves.map(shelfBooks), S.shelves.map(s => rowItems(s.id, 1).length)]); if (now === sig) return; sig = now;
     const groups = new Map(); for (const s of S.shelves) { const k = s.wall || ''; (groups.get(k) || groups.set(k, []).get(k)).push(s); }
@@ -32,7 +33,7 @@ export function shelfSheet(s) {
   const w = W();
   return sheet(s ? w.shelfSet : w.addShelf, (b, close) => {
     const f = h('form', { onsubmit: async e => { e.preventDefault(); const d = { label: val(f, 'label'), section: val(f, 'section'), rows: +val(f, 'rows') || 6 }; if (await act(() => s ? app.store.setShelf(s.id, d) : app.store.addShelf(d), w.saved, f.querySelector('.main'))) close(); } },
-      field(w.shelfName, { name: 'label', required: true, value: s?.label ?? String(app.snap.shelves.length + 1), maxlength: 40 }), field(w.section, { name: 'section', value: s?.section ?? '', maxlength: 60 }, w.optional), field(w.rowsCount, { name: 'rows', type: 'number', min: 1, max: 12, inputmode: 'numeric', value: s?.rows ?? 6, dir: 'ltr' }), h('div', { class: 'acts' }, h('button', { class: 'main' }, w.save)));
+      field(w.shelfName, { name: 'label', required: true, value: s?.label ?? String(app.snap.shelves.length + 1), maxlength: 40 }), field(w.section, { name: 'section', value: s?.section ?? '', maxlength: 60 }, w.optional), field(w.rowsCount, { name: 'rows', type: 'number', min: 1, max: 10, inputmode: 'numeric', value: s?.rows ?? 6, dir: 'ltr' }), h('div', { class: 'acts' }, h('button', { class: 'main' }, w.save)));
     b.append(f);
   });
 }
@@ -54,11 +55,12 @@ export function shelfScreen(root, id, row, focusTitle) {
       return fill(rowsBox, h('div', { class: 'emptycase' }, h('button', { type: 'button', class: 'hugeplus', onclick: () => app.add({ shelf: s.id, row: 1 }), 'aria-label': `${w.addHere}، ${w.shelfN(s.label)}` }, icon('plus', 110)), h('h2', null, w.emptyShelf), h('p', null, w.emptyHow)));
     }
     if (sigs.has('empty')) { sigs.clear(); fill(rowsBox); }
-    for (let r = 1; r <= (s.rows || 6); r++) {
+    const R = rowsFor(s); rowsBox.querySelectorAll('[data-row]').forEach(e => { if (!R.includes(+e.dataset.row)) { e.remove(); sigs.delete(+e.dataset.row); } });
+    for (const r of R) {
       const items = rowItems(s.id, r), sig = JSON.stringify([items, items.map(i => { const b = title(i.t); return [b?.t, b?.pic, b?.c, b?.unclear, app.snap.missing.some(m => m.id === i.id)]; }), app.snap.checked?.[`${s.id}-${r}`]?.at]);
       if (sigs.get(r) === sig) continue; sigs.set(r, sig);
       const old = rowsBox.querySelector(`[data-row="${r}"]`), at = old?.querySelector('.run')?.scrollLeft, el = rowEl(s, r, items);
-      old ? old.replaceWith(el) : rowsBox.append(el);
+      old ? old.replaceWith(el) : rowsBox.insertBefore(el, r === 11 ? rowsBox.firstChild : null);
       const run = el.querySelector('.run'); if (at) run.scrollLeft = at;
       const fresh = known && !first && el.querySelectorAll('.bk.new'); if (fresh?.length) fresh[0].scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', inline: 'center', block: 'nearest' });
     }
@@ -132,7 +134,7 @@ export function placeSheet({ heading, name = '', shelf, whole, rowOnly } = {}) {
       const end = v => { app.lastShelf = v.shelf; out = v; close(); };
       function paint() {
         fill(chips, S.map(x => h('button', { type: 'button', role: 'radio', 'aria-checked': String(x === s), class: 'chip' + (shelfBooks(x) ? '' : ' none'), 'aria-label': w.shelfN(x.label), onclick: () => { s = x; paint(); chips.querySelector('[aria-checked=true]').focus(); } }, x.label)));
-        const rows = Array.from({ length: s.rows || 6 }, (_, i) => i + 1), full = shelfBooks(s) > 0;
+        const rows = [...new Set([...rowsFor(s), 12])], full = shelfBooks(s) > 0;
         fill(next, h('p', { class: 'sub' }, w.shelfN(s.label), s.section && [' · ', h('b', null, s.section)]),
           !rowOnly && full && btn(w.byOrder, 'main tall', () => end({ shelf: s.id }), 'check', { 'data-order': 1 }),
           !rowOnly && full && btn(w.afterBook, 'sec tall', () => { away = true; close(); app.picking = { text: w.pickAfter, name, done: v => { app.lastShelf = v.shelf; closeAll(); history.back(); res(v); }, cancel: () => res() }; app.go(`#/shelf/${encodeURIComponent(s.id)}`, true); }),

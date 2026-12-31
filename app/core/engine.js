@@ -1,7 +1,7 @@
 // The part of the store that is the same everywhere: the last known list, changes shown at once, a queue that
 // survives being offline, undo, places, search. A transport does the talking (store.js: Firestore, store.demo.js: memory).
 import { run, applyPatch, newId, rowKey, splitKey, shelfView, plainOf, Refused, LIMIT } from './model.js';
-import { plan, FULL_CM, rowsOf, flat, spot } from './order.js';
+import { plan, fullCm, rowsOf, flat, spot } from './order.js';
 import { Book } from './wire.js';
 import { patchOfLog } from './commit.js';
 import { plain, ownHouse } from './norm.js';
@@ -143,7 +143,7 @@ class Snapshot {
   /** Rows with books, the one checked longest ago first. */
   get toCheck() { return this.once('toCheck', [this.rows, this.checked], () => Object.keys(this.rows).filter(k => this.rows[k].length).map(k => { const [shelf, row] = splitKey(k); return { shelf, row, n: this.rows[k].reduce((a, x) => a + x.n, 0), at: this.checked[k]?.at ?? 0, by: this.checked[k]?.by ?? '' }; }).sort((a, b) => a.at - b.at || a.shelf.localeCompare(b.shelf, 'en', { numeric: true }) || a.row - b.row)); }
   /** Is a row as full as it can be? {cm, full} */
-  width(shelf, row) { const V = this.view(shelf), cm = (V.rows[row] ?? []).reduce((w, i) => w + V.G.get(i).w, 0); return { cm: Math.round(cm * 10) / 10, full: cm > FULL_CM }; }
+  width(shelf, row) { const V = this.view(shelf), cm = (V.rows[row] ?? []).reduce((w, i) => w + V.G.get(i).w, 0); return { cm: Math.round(cm * 10) / 10, full: cm > fullCm(V.G, row) }; }
   /** Where a new title would go: {row, after: item id or null, right, left} */
   placeFor(title, shelf, row) { const V = this.view(shelf), p = spot(V.rows, V.G, V.waiting, title, row), v = V.rows[p.row] ?? [], nm = i => i ? this.titles.get(V.items.get(i).t)?.t : null; return { shelf: String(shelf), row: p.row, after: v[p.at - 1] ?? null, right: nm(v[p.at - 1]), left: nm(v[p.at]) }; }
   get totals() { return this.once('totals', [this.rows], () => { let books = 0; const t = new Set(); for (const k in this.rows) for (const x of this.rows[k]) { books += x.n; t.add(x.t); } return { books, titles: t.size }; }); }

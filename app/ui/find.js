@@ -7,6 +7,8 @@ import { listen, canHear, say, canSay, hush } from './voice.js';
 
 let q = '', stop = null, asked = false, spoke = '';
 export const setQuery = v => { q = v; };
+let hearing = false; /** The next find screen starts listening at once (the microphone button of the shop). */
+export const hearNow = () => { hearing = true; };
 export const places = id => app.store.where(id) || [];
 const placeText = (s, r) => W().place(shelfName(s), r);
 const remember = id => pref('recent', [id, ...(pref('recent') || []).filter(x => x !== id)].slice(0, 5));
@@ -15,7 +17,7 @@ export function sayPlace(id) {
   const p = places(id)[0], w = W(); if (!p) return;
   say(`${title(id)?.t || ''}. ` + w.say(shelfName(p.shelf), p.row, p.from, p.to, sectionOf(p.shelf)));
 }
-export function openBook(id, { loud = false } = {}) { remember(id); if (loud) spoke = id; if (loud && pref('speak') !== false) sayPlace(id); app.go('#/book/' + encodeURIComponent(id)); }
+export function openBook(id, { loud = false } = {}) { remember(id); if (loud) spoke = id; if (loud && pref('speak') !== false) sayPlace(id); app.go((app.has3d() && places(id).some(p => +p.shelf >= 1 && +p.shelf <= 12) ? '#/shop/book/' : '#/book/') + encodeURIComponent(id)); }
 
 export function findScreen(root, id) {
   const w = W(), input = h('input', { type: 'search', id: 'q', value: q, placeholder: w.ask, 'aria-label': w.ask, autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search' });
@@ -76,7 +78,7 @@ export function findScreen(root, id) {
     if (spoke === id) spoke = '';
   }
   draw();
-  if (!id && innerWidth >= 900) input.focus();
+  if (hearing) { hearing = false; hear(); } else if (!id && innerWidth >= 900) input.focus();
   return { draw, leave() { stop?.(); stop = null; hush(); } };
 }
 const cell = (name, num, tail, long) => h('span', { class: 'cell' }, h('small', null, name), h('b', { class: long ? 'long' : '' }, num), h('small', null, tail || ' '));
@@ -90,12 +92,12 @@ export function bookCard(b, ps, state) {
   const lost = item && app.snap.missing.find(m => m.id === item.id), map = plan(app.snap.shelves, p.shelf);
   const n = ps.reduce((a, x) => a + x.n, 0);
   fill(card, h('div', { class: 'in' },
-    h('button', { type: 'button', class: 'place', 'aria-label': `${w.say(shelfName(p.shelf), p.row, p.from, p.to)} ${canSay ? w.hear : ''}`, onclick: () => sayPlace(b.id) }, shelf?.section && h('span', { class: 'sect' }, t(shelf.section)), cell(w.shelf, shelfName(p.shelf), ''), cell(w.row, p.row, w.fromTop), cell(p.to > p.from ? w.booksL : w.book, h('bdi', { dir: 'ltr' }, p.to > p.from ? `${p.to}-${p.from}` : span), w.fromRight, String(span).length > 3)),
+    h('button', { type: 'button', class: 'place', 'aria-label': `${w.say(shelfName(p.shelf), p.row, p.from, p.to)} ${canSay ? w.hear : ''}`, onclick: () => sayPlace(b.id) }, shelf?.section && h('span', { class: 'sect' }, t(shelf.section)), cell(w.shelf, shelfName(p.shelf), ''), cell(w.row, p.row > 10 ? w.rowN(p.row) : p.row, p.row > 10 ? '' : w.fromTop, p.row > 10), cell(p.to > p.from ? w.booksL : w.book, h('bdi', { dir: 'ltr' }, p.to > p.from ? `${p.to}-${p.from}` : span), w.fromRight, String(span).length > 3)),
     lost && h('p', { class: 'lost' }, icon('flag', 22), w.isMissing),
     h('div', { class: 'headrow' }, head, canSay && iconBtn(w.hear, 'say', () => sayPlace(b.id), 'hearit')),
     h('div', { class: 'both' }, h('div', { class: 'scene', dir: 'rtl' }, side(R, w.rightOf, w.edge), h('div', { class: 'nb me' }, face(b, 132, { min: 34 }), h('span', { class: 'cap' }, h('b', null, w.copies(n)), app.snap.raw.stock(b.id) > 0 && h('small', null, w.st.also(app.snap.raw.stock(b.id))))), side(L, w.leftOf, w.rowEnd)),
     h('div', { class: 'maps' }, map, shelf && elevation(shelf, p.row, (((p.from + p.to) / 2) - .5) / Math.max(1, total)))),
     ps.length > 1 && h('div', { class: 'also' }, h('h2', null, w.also), ps.slice(1).map(x => h('a', { href: `#/shelf/${x.shelf}/${x.row}/${encodeURIComponent(b.id)}` }, `${placeText(x.shelf, x.row)}، ${w.book} ${x.from}`))),
-    h('div', { class: 'acts stick' }, btn(w.took, 'main', e => act(() => app.store.sell(b.id, 1, { itemId: item?.id }), w.tookDone(alt(b)), e.currentTarget)), lost ? btn(w.work.foundIt, 'sec', e => act(() => app.store.found(lost.id), w.work.foundDone, e.currentTarget)) : btn(w.notHere, 'sec', e => act(() => app.store.markMissing(item.id), w.notHereDone(alt(b)), e.currentTarget)), h('a', { class: 'sec', href: `#/shelf/${encodeURIComponent(p.shelf)}/${p.row}/${encodeURIComponent(b.id)}` }, w.showRow))));
+    h('div', { class: 'acts stick' }, btn(w.took, 'main', e => act(() => app.store.sell(b.id, 1, { itemId: item?.id }), w.tookDone(alt(b)), e.currentTarget)), lost ? btn(w.work.foundIt, 'sec', e => act(() => app.store.found(lost.id), w.work.foundDone, e.currentTarget)) : btn(w.notHere, 'sec', e => act(() => app.store.markMissing(item.id), w.notHereDone(alt(b)), e.currentTarget)), app.has3d() && +p.shelf <= 12 ? h('a', { class: 'sec', href: `#/shop/book/${encodeURIComponent(b.id)}` }, w.view3) : h('a', { class: 'sec', href: `#/shelf/${encodeURIComponent(p.shelf)}/${p.row}/${encodeURIComponent(b.id)}` }, w.showRow))));
   return card;
 }
