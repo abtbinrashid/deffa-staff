@@ -37,7 +37,7 @@ void main(){
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 const FRAG = `
-uniform sampler2D map, env; uniform vec4 uRect; uniform float uDim, uOn;
+uniform sampler2D map, env; uniform vec4 uRect; uniform float uDim, uOn, uMark;
 centroid varying vec2 vUv; centroid varying vec3 vT, vL, vN, vP; centroid varying float vTex, vOpen; varying float vLit;
 #include <common>
 void main(){
@@ -46,7 +46,9 @@ void main(){
   vec2 e = vec2(atan(R.z, R.x) * .15915494 + .5, 1. - acos(clamp(R.y, -1., 1.)) * .31830989);
   float f = .025 + .35 * pow(1. - max(dot(N, V), 0.), 5.);
   vec3 s = textureLod(env, e, 4.).rgb * f * vTex * clamp(dot(vL, vec3(.4)), .15, 1.2);
-  gl_FragColor = vec4(max(a * vL + s, 0.) * mix(uDim, 1.06, vLit), 1.);
+  vec3 c = max(a * vL + s, 0.) * mix(uDim, 1.06, vLit); float g = dot(c, vec3(.3, .59, .11)); // a subject's books under an amber light, their print still readable
+  c = mix(c, vec3(1.5, .62, .07) * (.3 + 1.1 * sqrt(g)) * (.55 + .45 * vL.r), uMark * vLit);
+  gl_FragColor = vec4(c, 1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -72,9 +74,9 @@ export function createBooks({ places, renderer, gain = 1, onChange = () => {}, p
   const isStore = (b, r) => +r === STORE || !!places[b]?.loose;
 
   // ---------- materials
-  const uEnv = { value: plainEnv() }, dim = { value: 1 }, dimNone = { value: 1 }, uGain = { value: gain }, white = tune(new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1));
+  const uEnv = { value: plainEnv() }, dim = { value: 1 }, dimNone = { value: 1 }, mark = { value: 0 }, uGain = { value: gain }, white = tune(new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1));
   const mat = (map, d = dim, rect = [0, 0, 1, 1], on = 1, g = uGain) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, extensions: { multiDraw: true },
-    uniforms: { map: { value: map }, env: uEnv, uDim: d, uOn: { value: on }, uGain: g, uRect: { value: new THREE.Vector4(...rect) } } });
+    uniforms: { map: { value: map }, env: uEnv, uDim: d, uMark: mark, uOn: { value: on }, uGain: g, uRect: { value: new THREE.Vector4(...rect) } } });
   const twins = new Map(), brightOf = m => { if (!twins.has(m)) { const t = mat(null, dimNone, undefined, 1, m.uniforms.uGain); t.uniforms.map = m.uniforms.map; t.uniforms.uOn = m.uniforms.uOn; twins.set(m, t); } return twins.get(m); };
   function plainEnv() {
     const w = 64, h = 32, d = new Uint8Array(w * h * 4);
@@ -145,7 +147,7 @@ export function createBooks({ places, renderer, gain = 1, onChange = () => {}, p
   }
   const whereRow = b => { for (const r in S.state.current[b.sheet] ?? {}) if (S.state.current[b.sheet][r].includes(b.g)) return r; };
   const sheetImgs = (pack?.files ?? []).map(u => { const i = new Image(); i.src = u; return i; }), packed = Promise.all(sheetImgs.map(i => i.decode())).then(() => true, () => false); let usePack = false;
-  const pics = new Map(), picture = u => { const c = usePack && pack.at[u]; if (c) return { i: sheetImgs[c[0]], r: c.slice(1) }; if (!pics.has(u)) pics.set(u, address(u).then(a => { if (!a) return null; const i = new Image(); i.src = a; return i.decode().then(() => ({ i })); }).catch(() => null)); return pics.get(u); };
+  const pics = new Map(), picture = u => { const c = usePack && pack?.at?.[u]; if (c) return { i: sheetImgs[c[0]], r: c.slice(1) }; if (!pics.has(u)) pics.set(u, address(u).then(a => { if (!a) return null; const i = new Image(); i.src = a; return i.decode().then(() => ({ i })); }).catch(() => null)); return pics.get(u); };
   function typeset(x, b, X, Y, w, h) { // a spine nobody photographed: its title in type on its own colour
     x.save(); x.beginPath(); x.rect(X, Y, w, h); x.clip(); x.fillStyle = b.c; x.fillRect(X, Y, w, h); const c = new THREE.Color(b.c), dark = .3 * c.r + .59 * c.g + .11 * c.b < .22, ink = dark ? '#f1e8d6' : '#2a211b'; x.fillStyle = ink; x.globalAlpha = .5; for (const f of [.045, .06, .94, .955]) x.fillRect(X, Y + h * f, w, Math.max(1, h * .003)); x.globalAlpha = 1;
     x.translate(X + w / 2, Y + h / 2); x.rotate(-Math.PI / 2); x.direction = 'rtl'; x.textAlign = 'center'; x.textBaseline = 'middle'; const write = (t, at, room, big, bold) => { if (!t) return; let s = big; const f = () => { x.font = `${bold} ${s}px "D Head","Noto Kufi Arabic","Noto Sans Arabic",sans-serif`; }; f(); s = Math.max(4, Math.min(s, s * room / x.measureText(t).width)); f(); x.fillText(t, at, 0, room); };
@@ -153,13 +155,14 @@ export function createBooks({ places, renderer, gain = 1, onChange = () => {}, p
   }
   let open = false;
   async function paint(s) { // one bookcase, every spine at its full size, shown only when all of it is there
-    const job = ++s.job, ask = s.cells.map(b => b.img ? picture(b.img) : null), got = ask.some(p => p?.then) ? await Promise.all(ask) : ask; if (s.job !== job) return;
+    const job = ++s.job, ask = s.cells.map(b => b.img ? picture(b.img) : null), slow = new Set(), got = ask.some(p => p?.then) ? await Promise.all(ask.map((p, n) => p?.then ? Promise.race([p, new Promise(ok => setTimeout(() => { slow.add(n); ok(null); }, 4000))]) : p)) : ask; if (s.job !== job) return;
+    if (got.some((p, n) => !p && slow.has(n))) Promise.all(ask).then(() => { if (s.job === job) paint(s); }); // a slow line: titles in type now, the photographs when they have come
     const k = Math.min(1, 4096 / s.h), cv = document.createElement('canvas'); cv.width = WIDE * k; cv.height = Math.min(s.h, 4096); const x = cv.getContext('2d'); x.scale(k, k); x.imageSmoothingQuality = 'high';
     s.cells.forEach((b, n) => { x.fillStyle = b.c; x.fillRect(b.cx - 2, b.cy - 2, b.cw + 4, CELL + 4); const p = got[n], to = [b.cx - 1, b.cy - 1, b.cw + 2, CELL + 2]; if (!p) typeset(x, b, ...to); else if (p.r) x.drawImage(p.i, ...p.r, ...to); else x.drawImage(p.i, ...to); });
     const t = tune(new THREE.CanvasTexture(cv)), old = s.tex; renderer.initTexture(t); s.tex = t; s.m.uniforms.map.value = t; s.m.uniforms.uOn.value = 1; old?.dispose(); onChange();
   }
   /** Everything at once, before the shop is shown: the colours, the sizes, every spine. */
-  async function fill() { usePack = await packed; open = true; await Promise.all([...sheets.values()].filter(s => s.list?.length).map(paint)); }
+  async function fill() { usePack = !!pack && await packed; open = true; await Promise.all([...sheets.values()].filter(s => s.list?.length).map(paint)); }
 
   // ---------- where every copy rests
   function layout(rows) {
@@ -171,7 +174,7 @@ export function createBooks({ places, renderer, gain = 1, onChange = () => {}, p
       const k = Math.min(1, room / sum); let j = 0, x = ss_[0][1] - .002; for (const q of list) { const w = q.w * k; if (j < ss_.length - 1 && x - w < ss_[j][0]) { j++; x = ss_[j][1] - .002; } out.set(q, { x: x - w / 2, y, z: p.rows[r] === undefined ? .2 : q.z + (p.dz?.[r] ?? 0), r: +r, b }); x -= w; }
     } } return out;
   }
-  const S = { state: null, rows: null, target: new Map(), focus: new Set(), dimTo: 1, sel: null };
+  const S = { state: null, rows: null, target: new Map(), focus: new Set(), dimTo: 1, markTo: 0, sel: null };
   const extent = (gid, t = S.target) => { let e = null; for (const q of byG.get(gid) ?? []) { const p = t.get(q); if (!p) continue; const a = p.lie ? p.x - q.h : p.x - q.w / 2, b = p.lie ? p.x : p.x + q.w / 2, h = p.lie ? q.w / 2 : q.h; e = e ? { ...e, x0: Math.min(e.x0, a), x1: Math.max(e.x1, b), h: Math.max(e.h, p.y + h - e.y) } : { b: p.b, r: p.r, x0: a, x1: b, y: p.y, h, z: p.z }; } if (e) e.x = (e.x0 + e.x1) / 2; return e; };
   const nowRows = () => structuredClone(S.state.current);
 
@@ -208,7 +211,7 @@ export function createBooks({ places, renderer, gain = 1, onChange = () => {}, p
         P3.set(b.pos.x, b.pos.y + .006 * b.hov, b.pos.z + .022 * b.hov); m4.compose(P3, q4, ONE).premultiply(matAt(b.at, b.pos.x, mA)); open = Math.max(0, P3.z - (places[b.at]?.loose ? -.17 : BOOK_Z)); }
       m4.elements[3] = open; m4.elements[7] = b.lit ? 1 : 0; if (b.batch) b.batch.setMatrixAt(b.bi, m4); if (b.mesh) { b.mesh.matrix.copy(m4); b.mesh.matrixWorldNeedsUpdate = true; } if (more) live = true; else awake.delete(b);
     }
-    return near0(dim, 'value', S.dimTo, q * .7) || live;
+    live = near0(mark, 'value', S.markTo, q * .7) || live; return near0(dim, 'value', S.dimTo, q * .7) || live;
   }
   const busy = () => { for (const b of awake) if (b.anim) return true; return false; };
   function show(plan, { spread = 0, move = null, still = false } = {}) { // send every book to its place in plan
@@ -221,7 +224,7 @@ export function createBooks({ places, renderer, gain = 1, onChange = () => {}, p
   function dress(b) { const here = !S.only || places[S.target.get(b)?.b ?? b.at]?.display === S.only; const f = S.focus.has(b.g) && !S.many, alone = !!b.sharp || f; if (alone) solo(b).material = b.sharp ? (f ? b.sharp.hi : b.sharp.lo) : brightOf(b.base); if (b.mesh) b.mesh.visible = alone && here; b.batch?.setVisibleAt(b.bi, !alone && here); }
   function setOnly(k) { if ((S.only ?? 0) === k) return; S.only = k; books.forEach(dress); onChange(); } // before a table only what stands on that table
   /** A few books stand out as meshes of their own; many of them (a whole subject) only keep their light inside the joint drawing. */
-  function setFocus(gids, d = .5) { const old = S.focus; S.focus = new Set(gids); S.many = gids.length > 12; for (const g of new Set([...old, ...S.focus])) byG.get(g)?.forEach(b => { const on = S.many && S.focus.has(g); if (!!b.lit !== on) { b.lit = on; wake(b); } dress(b); }); S.dimTo = gids.length ? d : 1; onChange(); }
+  function setFocus(gids, d = .5, glow = 0) { const old = S.focus; S.focus = new Set(gids); S.many = glow > 0 || gids.length > 12; if (glow || !gids.length) S.markTo = glow; else mark.value = S.markTo = 0; for (const g of new Set([...old, ...S.focus])) byG.get(g)?.forEach(b => { const on = S.many && S.focus.has(g); if (!!b.lit !== on) { b.lit = on; wake(b); } dress(b); }); S.dimTo = gids.length ? d : 1; onChange(); }
 
   // ---------- rays
   const local = new Map(), box = new THREE.Box3(), hit = new THREE.Vector3(), r2 = new THREE.Ray();

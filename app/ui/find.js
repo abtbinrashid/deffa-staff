@@ -60,7 +60,7 @@ export function findScreen(root, id) {
   function hit(b, sub) { return h('button', { type: 'button', class: 'hit' + (b.id === id ? ' on' : ''), onclick: () => openBook(b.id) }, h('span', { class: 'hs' }, face(b, 54, { min: 12 })), h('span', { class: 'hx' }, t(alt(b), 'ti'), b.a && t(b.a, 'by')), sub); }
   const at = id => { const p = places(id); return h('span', { class: 'hp' }, p.length ? [h('b', null, W().shelfN(shelfName(p[0].shelf))), h('b', null, W().rowN(p[0].row))] : h('small', null, state(id))); };
   function state(id) { const s = app.snap; return s.missing.some(m => m.t === id) ? w.isMissing : s.raw.stock(id) ? w.st.off(s.raw.stock(id)) : s.archive.some(a => a.t === id) ? w.inArch : w.noPlace; }
-  function topicLine() { const a = app.has3d() ? about(q, app.snap.raw.titles) : { list: [] }; return a.list.length ? h('button', { type: 'button', class: 'atopic wideb', onclick: () => openTopic(q.trim()) }, icon('bulb', 26), h('span', null, h('b', null, w.topic.light(topicName(a))), h('small', null, w.titles(a.list.length)))) : ''; }
+  function topicLine() { const a = app.has3d() ? about(q, app.snap.raw.titles) : { list: [] }; return a.list.length ? h('button', { type: 'button', class: 'atopic wideb', onclick: () => openTopic(q.trim()) }, icon('kinds', 26), h('span', null, h('b', null, w.topic.light(topicName(a))), h('small', null, w.titles(a.list.length)))) : ''; }
   function draw() {
     const r = hits(), typed = !!q.trim(); clear.hidden = !typed; root.firstChild.classList.toggle('typed', typed);
     const rec = (pref('recent') || []).map(title).filter(Boolean);
