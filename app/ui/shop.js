@@ -7,6 +7,7 @@ import { places, openBook, sayPlace, hearNow } from './find.js';
 import { canSay } from './voice.js';
 import { SIGNS } from '../core/layout.js';
 import { PLACES } from '../shop3d/data.js';
+import { createSide, moveOf, nextMove, didMove } from './side.js';
 
 let V = null, making = null; // one window into the shop for as long as the page is open
 const toRow = r => +r === 0 ? 11 : +r, toBoard = r => +r === 11 ? 0 : +r; // the top board is 0 in the drawing, 11 in the list
@@ -22,7 +23,7 @@ function build() {
   v.input = h('input', { type: 'search', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search' }); v.hits = h('ul', { hidden: true }); v.mic = h('button', { type: 'button', class: 'ib', onclick: () => { hearNow(); app.go('#/find'); } }, icon('mic')); v.list = h('a', { class: 'ib', href: '#/shelves' }, icon('more'));
   v.card = h('section', { class: 'card3', hidden: true, 'aria-live': 'polite' }); v.cover = h('div', { class: 'cover3' }, h('p', { class: 'wait', role: 'status' }, h('i', { 'aria-hidden': 'true' }), h('span')));
   v.tools = h('div', { class: 'tools3' }, h('div', { class: 'find3' }, icon('find', 20), v.input, v.mic, v.hits), h('div', { class: 'where3' }, h('div', { class: 'seg3' }, v.mid, v.pick, v.list), v.cases));
-  v.el = h('div', { class: 'shop3' }, canvas, over, v.left, v.right, v.tools, v.card, v.cover); v.canvas = canvas; v.over = over;
+  v.el = h('div', { class: 'shop3' }, canvas, over, v.left, v.right, v.tools, v.cover); v.side = createSide({ name, pick: (id, tid) => toBook(id, tid), leave: () => wide.matches && go(V.at) }); v.wrap = h('div', { class: 'shopw' }, v.side.el, v.el); v.canvas = canvas; v.over = over;
   const found = () => v.input.value.trim() ? app.store.search(v.input.value).filter(x => x.title).slice(0, 12) : [];
   const search = () => { const w = W(), r = found(); v.hits.hidden = !v.input.value.trim(); fill(v.hits, r.length ? r.map(x => { const p = places(x.title.id)[0]; return h('li', null, h('button', { type: 'button', onclick: () => pick(x.title.id) }, t(alt(x.title), 'ti'), h('small', null, p ? `${name(p.shelf)} · ${w.rowN(p.row)}` : w.noPlace))); }) : h('li', null, h('p', null, w.noFound), h('button', { type: 'button', class: 'addit', onclick: () => { const q = v.input.value.trim(); pick(); app.add({ title: q }); } }, icon('plus', 20), w.addIt))); };
   const pick = id => { v.input.value = ''; v.hits.hidden = true; v.input.blur(); if (id) openBook(id); };
@@ -35,9 +36,11 @@ function build() {
     if (e.key === 'Escape') { if (v.menu) { menu(false); v.pick.focus(); } else if (v.item !== null) go(v.at); else if (v.at) app.go('#/shop'); }
     else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !v.menu) { e.preventDefault(); if (v.at) (e.key === 'ArrowLeft' ? v.left : v.right).click(); else v.scene?.turn(e.key === 'ArrowLeft' ? .35 : -.35); }
   });
-  new ResizeObserver(() => fit()).observe(v.el);
+  const seat = () => { (wide.matches ? v.side.slot : v.el).append(v.card); fit(); }; seat(); wide.addEventListener('change', seat); new ResizeObserver(() => fit()).observe(v.el); // beside the shop on a big screen, under it on a phone
   return v;
 }
+const wide = matchMedia('(min-width:900px)'); // the same width as the style sheet
+const toBook = (id, tid) => { const to = `#/shop/book/${encodeURIComponent(tid)}/${id}`; if (location.hash === to) { V.scene?.setView(null); V.scene?.select(id); } else app[V.item === null ? 'go' : 'swap'](to); };
 /** From bookcase to bookcase without filling the way back with every step. */
 const go = k => app[V.at ? 'swap' : 'go']('#/shop/' + k);
 function menu(on) {
@@ -45,7 +48,7 @@ function menu(on) {
   fill(V.cases, Object.values(PLACES).filter(p => !p.side).map(p => p.id).map(k => { const s = shelfOf(k), n = app.snap.shelves.reduce((m, q) => m + (+q.id === k || PLACES[q.id]?.display === k ? shelfBooks(q) : 0), 0); return h('button', { type: 'button', role: 'menuitem', 'aria-current': String(k === V.at || !!V.at && PLACES[V.at]?.display === k), onclick: () => { menu(false); go(k); } }, h('b', null, k > 20 ? '◆' : s?.label ?? k), h('span', null, whole(k)), h('small', null, n ? w.books(n) : w.empty)); }));
   V.cases.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
 }
-const fit = () => { if (!V?.scene || !V.el.isConnected) return; const phone = V.el.clientWidth < 760, card = V.card.hidden ? 0 : V.card.offsetHeight; V.scene.resize({ t: V.tools.offsetHeight + 16, b: phone ? card ? card + 8 : V.at ? 66 : 8 : V.at ? 14 : 8 }); };
+const fit = () => { if (!V?.scene || !V.el.isConnected) return; const phone = V.el.clientWidth < 760, card = V.card.hidden || wide.matches ? 0 : V.card.offsetHeight; V.scene.resize({ t: V.tools.offsetHeight + 16, b: phone ? card ? card + 8 : V.at ? 66 : 8 : V.at ? 14 : 8 }); };
 
 const tOf = id => { for (const k in app.snap.rows) { const i = app.snap.rows[k].find(x => x.id === id); if (i) return i.t; } return ''; };
 const find = id => { for (const k in app.snap.rows) { const v = app.snap.rows[k], i = v.findIndex(x => x.id === id); if (i >= 0) { const c = k.lastIndexOf('-'); return { item: v[i], s: k.slice(0, c), r: +k.slice(c + 1), from: v.slice(0, i).reduce((n, x) => n + x.n, 0) + 1 }; } } return null; };
@@ -79,20 +82,24 @@ function chrome() {
   V.scene.setSigns(b => { const n = app.snap.shelves.reduce((m, s) => m + (+s.id === b || PLACES[s.id]?.display === b ? shelfBooks(s) : 0), 0); return { name: whole(b), sub: n ? w.books(n) : w.empty }; }); V.scene.setWords({ add: w.addHere, store: x.inStore, row: (b, r) => w.place(shelfOf(b)?.label ?? b, toRow(r)) });
 }
 function card() {
-  const w = W(), f = V.item !== null && find(V.item), b = f && title(f.item.t); V.card.hidden = !b; if (!b) { V.cardSig = ''; return; }
-  const lost = app.snap.missing.find(m => m.id === f.item.id), sig = JSON.stringify([app.lang, f, b, lost?.id, name(f.s)]); if (sig === V.cardSig) return; V.cardSig = sig; const id = f.item.id;
+  const w = W(), f = V.item !== null && find(V.item), b = f && title(f.item.t), mv = b && moveOf(V.item); V.side.draw(V.item); V.card.hidden = !b; if (!b) { V.cardSig = ''; return; }
+  const lost = app.snap.missing.find(m => m.id === f.item.id), sig = JSON.stringify([app.lang, f, b, lost?.id, name(f.s), mv && [mv.to, mv.after, mv.room]]); if (sig === V.cardSig) return; V.cardSig = sig; const id = f.item.id;
   fill(V.card, h('div', { class: 'in3' }, iconBtn(w.close, 'x', () => go(V.at), 'x3'), h('h2', null, t(alt(b))), b.a && h('p', { class: 'sub' }, t(b.a)),
-    h('p', { class: 'at3' }, h('b', null, name(f.s)), h('span', null, w.rowN(f.r) + (f.r === 12 ? '' : ` · ${w.s3.nth(f.from, f.from + f.item.n - 1)}`)), h('span', null, w.copies(f.item.n)), lost && h('span', { class: 'am' }, w.isMissing)),
+    h('p', { class: 'at3' }, h('b', null, name(f.s), +f.s < 21 && `، ${w.shelfN(f.s)}`), h('span', null, w.rowN(f.r) + (f.r === 12 ? '' : ` · ${w.s3.nth(f.from, f.from + f.item.n - 1)}`)), h('span', null, w.copies(f.item.n)), lost && h('span', { class: 'am' }, w.isMissing)),
+    mv ? [h('p', { class: 'way3' }, V.side.way(mv), h('small', null, w.work.after(mv.after || ''))), (mv.room || []).map(x => h('p', { class: 'room' }, w.work.room(x.n, x.from, x.to))), h('div', { class: 'acts' }, btn(w.work.did, 'main', e => done(mv, e.currentTarget), 'check'), btn(w.side.place, 'sec', () => V.scene.point(mv.to.afterItem, w.side.here(mv.after || ''))), btn(w.side.again, 'sec', () => toBook(id, b.id)), app.snap.moves.length > 1 && btn(w.side.next, 'sec', () => { const n = nextMove(id); toBook(n.id, n.t); }), btn(w.s3.more, 'sec', () => { const n = find(id); if (n) bookSheet(n.item, n.s, n.r); }))] :
     h('div', { class: 'acts' }, btn(w.took, 'main', e => act(() => app.store.sell(b.id, 1, { itemId: id }), w.tookDone(alt(b)), e.currentTarget)), lost ? btn(w.work.foundIt, 'sec', e => act(() => app.store.found(lost.id), w.work.foundDone, e.currentTarget)) : btn(w.notHere, 'sec', e => act(() => app.store.markMissing(id), w.notHereDone(alt(b)), e.currentTarget)), btn(w.s3.more, 'sec', () => { const n = find(id); if (n) bookSheet(n.item, n.s, n.r); })),
     h('div', { class: 'links3' }, canSay && btn(w.hear, 'link', () => sayPlace(b.id), 'say'), h('a', { class: 'link', href: '#/book/' + encodeURIComponent(b.id) }, h('span', null, w.s3.map)))));
 }
+
+/** One step done: straight on to the next book. */
+async function done(m, el) { const n = nextMove(m.id); if (await didMove(m, el) && V.item === m.id) { if (n && n.id !== m.id) toBook(n.id, n.t); else go(V.at); } }
 
 /** #/shop, #/shop/<bookcase>, #/shop/book/<title>[/<which one of its places>] */
 export function shopScreen(root, a, b, c) {
   V ??= build(); let gone = false, k = null, item = null; const away = to => { queueMicrotask(() => app.swap(to)); return { draw() {} }; };
   if (a === 'book') { const all = Object.values(app.snap.rows).flat(), i = all.find(x => c && x.id === c) ?? all.find(x => x.id === places(b)[0]?.item) ?? all.find(x => x.t === b), f = i && find(i.id); if (!f || !PLACES[f.s]) return away(b ? '#/book/' + encodeURIComponent(b) : '#/shop'); item = f.item.id; k = +f.s; }
   else if (PLACES[a]) k = +a; else if (a) return away('#/shop');
-  V.at = k; V.item = item; menu(false); V.hits.hidden = true; if (V.el.parentNode !== root) fill(root, V.el); chrome(); card();
+  V.at = k; V.item = item; menu(false); V.hits.hidden = true; if (V.wrap.parentNode !== root) fill(root, V.wrap); if (item !== null) V.side.follow(item); chrome(); card(); V.side.reveal();
   const show = () => { if (gone) return; chrome(); feed(); fit(); if (item !== null) V.scene.select(item); else V.scene.setView(k); };
   if (V.scene) show(); else open3d().then(show, e => { console.error(e); if (!gone) { V = null; app.no3d = true; app.swap('#/shelves'); } });
   return {

@@ -13,5 +13,6 @@ export async function createOpenStore({ role = 'owner' } = {}) {
     try { const s = db.transaction('docs').objectStore('docs'), [keys, all] = await Promise.all([done(s.getAllKeys()), done(s.getAll())]); keys.forEach((k, i) => { if (k.startsWith(v)) memory.docs.set(k.slice(v.length), all[i]); }); } catch { /* the plain list still opens */ }
     memory.keep = puts => { try { const s = db.transaction('docs', 'readwrite').objectStore('docs'); for (const [p, d] of puts) s.put(d, v + p); } catch { /* full or private window */ } };
   }
-  return createDemoStore({ memory, role, books: false, picture: async id => { const r = await fetch(`data/pics/${encodeURIComponent(id)}.webp`); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; } });
+  const store = createDemoStore({ memory, role, books: false, picture: async id => { const r = await fetch(`data/pics/${encodeURIComponent(id)}.webp`); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; } });
+  return Object.assign(store, { made: lib.made, done: lib.done ?? [] }); // the moves already made when the list was written
 }
