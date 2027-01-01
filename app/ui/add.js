@@ -62,7 +62,7 @@ export function typeSheet(c = {}) {
       h('div', { class: 'two' }, field(w.isbn, { name: 'isbn', value: c.isbn || '', inputmode: 'numeric', dir: 'ltr' }, w.optional), field(w.price, { name: 'price', inputmode: 'decimal', dir: 'ltr' }, w.optional)),
       h('div', { class: 'stepper' }, h('span', null, w.count), h('button', { type: 'button', class: 'ib st', 'aria-label': w.less, onclick: () => set(n - 1) }, icon('minus')), num, h('button', { type: 'button', class: 'ib st', 'aria-label': w.plus1, onclick: () => set(n + 1) }, icon('plus'))),
       err, h('div', { class: 'acts stick' }, h('button', { class: 'main' }, c.shelf ? w.save : w.putTo.replace(/[؟?]/, ''))));
-    const near = () => { const q = val(f, 't'), r = !had && q.length > 1 ? app.store.search(q).filter(r => r.title).slice(0, 3) : []; fill(known, r.map(r => h('button', { type: 'button', class: 'chip long', onclick: () => { had = r.title; f.elements.t.value = had.t; f.elements.a.value = had.a || ''; fill(known, h('p', { class: 'sub' }, w.haveIt)); } }, t(r.title.t)))); };
+    const near = () => { const q = val(f, 't'), r = !had && q.length > 1 ? app.store.search(q, { guess: false }).filter(r => r.title).slice(0, 3) : []; fill(known, r.map(r => h('button', { type: 'button', class: 'chip long', onclick: () => { had = r.title; f.elements.t.value = had.t; f.elements.a.value = had.a || ''; fill(known, h('p', { class: 'sub' }, w.haveIt)); } }, t(r.title.t)))); };
     f.elements.t.addEventListener('input', () => { had = null; near(); }); box.append(f); near();
     async function save(place) {
       const v = val(f, 't'); if (!v) { err.textContent = w.needTitle; f.elements.t.focus(); return; } err.textContent = '';

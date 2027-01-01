@@ -8,7 +8,7 @@ export function snapOf(s, demo) {
 export function bridge(core, { demo } = {}) {
   let last = null, snap = null; const one = { ...core, core };
   one.live = cb => core.live(s => { last = s; snap = snapOf(s, demo); cb(snap); });
-  one.search = q => core.search(q, { limit: 30 }).map(r => ({ ...r, title: snap.titles.get(r.id) }));
+  one.search = (q, o) => core.search(q, { limit: 30, guess: true, ...o }).map(r => ({ ...r, title: snap.titles.get(r.id) }));
   /** No `after` = its place in the alphabet of that shelf. */
   one.move = (id, to) => {
     if (to.after !== undefined) return core.move(id, to); let tid = null, key = '', v = []; for (const k in last.rows) if (last.rows[k].some(x => x.id === id)) { key = k; v = last.rows[k]; tid = v.find(x => x.id === id).t; }

@@ -1,7 +1,7 @@
 // The order rule on one shelf. A port of kept, place, fits, judge, settle and state() in shelf-3d/excel_link.py.
 // rows: {row number: [id]} right to left. G: Map id -> {t title, x unclear, n copies, w width in cm of all copies}.
 // waiting: Set of ids that still have to move ("pending" in the Python).
-import { key, cmp } from './norm.js';
+import { key, cmp, norm } from './norm.js';
 // G.cap(row): centimetres of boards in that row; left out = a bookcase of 1.24 m. A row takes a tight squeeze; past that, room is made once, generously.
 const CM = 123.7, capOf = (G, r) => G.cap?.(r) ?? CM;
 export const fullCm = (G, r) => capOf(G, r) + 2.8;
@@ -33,8 +33,9 @@ export function kept(I, K, N, rank) {
 
 export function order(rows, G, waiting) {
   const I = flat(rows).filter(i => !G.get(i).x), at = new Map(I.map((i, k) => [i, k]));
-  // equal titles: those standing keep their order, those still waiting follow in a fixed one
-  return I.sort((a, b) => cmp(key(G.get(a).t), key(G.get(b).t)) || (waiting.has(a) - waiting.has(b)) || (waiting.has(a) ? (a < b ? -1 : a > b ? 1 : 0) : at.get(a) - at.get(b)));
+  // inside a letter: those standing keep their order; one still waiting goes beside its own other copies, else behind them all
+  const twin = new Map(I.filter(i => !waiting.has(i)).map(i => [norm(G.get(i).t), at.get(i)])), spot = i => waiting.has(i) ? twin.get(norm(G.get(i).t)) ?? 1e9 : at.get(i);
+  return I.sort((a, b) => cmp(key(G.get(a).t), key(G.get(b).t)) || spot(a) - spot(b) || waiting.has(a) - waiting.has(b) || (a < b ? -1 : a > b ? 1 : 0));
 }
 
 function relieve(rows, seq, r0, had, wide, cap) { // same as relieve() in excel_link.py
@@ -93,7 +94,7 @@ export function settle(rows, G, waiting) {
 /** Whatever is not waiting must be in order (a shelf seen for the first time). */
 export function repair(rows, G, waiting, rank) {
   const I = flat(rows).filter(i => !G.get(i).x && !waiting.has(i));
-  const stay = kept(I, new Map(I.map(i => [i, key(G.get(i).t)])), new Map(I.map(i => [i, G.get(i).n])), rank);
+  const stay = kept(I, new Map(I.map(i => [i, key(G.get(i).t)])), new Map(I.map(i => [i, G.get(i).n + 1 / 1024])), rank);
   I.forEach(i => { if (!stay.has(i)) waiting.add(i); });
 }
 /** Do one step now. -> room */
@@ -112,6 +113,13 @@ export function plan(rows0, G, waiting) {
     const after = k ? ord[k - 1] : null, room = place(rows, G, id, after, left);
     steps.push({ id, after, before: ord.slice(k + 1).find(j => !waiting.has(j)) ?? null, row: rowsOf(rows).find(r => rows[r].includes(id)), room: room.filter(m => m.ids.length).reverse() });
   });
+  const all = afterMap(ord, waiting); // `now`: what to do with one title if it is the next one moved: never a neighbour that is itself waiting
+  for (const s of steps) {
+    let a = s.after; while (a !== null && waiting.has(a)) a = all.get(a);
+    const r = copyRows(rows0), room = place(r, G, s.id, a, afterMap(ord, waiting, s.id)), row = rowsOf(r).find(k => r[k].includes(s.id));
+    s.now = { row, after: a, before: r[row][r[row].indexOf(s.id) + 1] ?? null, room: room.filter(m => m.ids.length).reverse() };
+    const from = v => v.slice(0, v.indexOf(s.id)).reduce((n, i) => n + G.get(i).n, 0); if (rows0[row]?.includes(s.id)) s.now.right = from(rows0[row]) - from(r[row]); // books it passes, to the right (+) or the left (-)
+  }
   const last = new Map(rowsOf(rows).flatMap(r => rows[r].map(i => [i, r])));
   steps.forEach(s => { s.endRow = last.get(s.id); }); // a later step may carry it on to make room
   return { steps, final: rows };

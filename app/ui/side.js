@@ -49,7 +49,7 @@ export function createSide({ pick, name, leave }) {
     list.scrollTop = top; slot.hidden = tab === 'un' && sel !== null && !!S.titles.get(where.get(sel)?.t)?.unclear; // its own lines already say everything
     fill(foot, sel === null && moves.length ? btn(x.first, 'main', () => { tab = 'move'; go(moves[0].id, moves[0].t); }) : ''); foot.hidden = !foot.childNodes.length;
   }
-  const way = m => { const w = W(); return m.from.row === m.to.row ? w.side.same(w.rowN(m.to.row)) : `${w.rowN(m.from.row)} ${app.lang === 'ar' ? '←' : '→'} ${w.rowN(m.to.row)}`; };
+  const way = m => { const w = W(); return m.from.row === m.to.row ? w.side.same(w.rowN(m.to.row), m.right) : `${w.rowN(m.from.row)} ${app.lang === 'ar' ? '←' : '→'} ${w.rowN(m.to.row)}`; };
   return { el, slot, way, draw, shut: () => show(false), reveal(id) { const e = list.querySelector('[aria-current=true]'); if (e) { const r = e.getBoundingClientRect(), q = list.getBoundingClientRect(); if (r.top < q.top + 30 || r.bottom > q.bottom) list.scrollTop += r.top - q.top - q.height / 2 + r.height / 2; } },
     follow(id) { if (moveOf(id)) tab = 'move'; } };
 }

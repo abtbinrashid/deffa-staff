@@ -132,9 +132,10 @@ class Snapshot {
   /** Books to move: {id, titleId, title, n, from:{shelf,row,from}, to:{shelf,row}, after, before, room:[{from,to,n,first,last}]} */
   get steps() { return this.once('steps', [this.rows, this.titles], () => this.S.shop.shelves.flatMap(({ id: s }) => {
     const V = this.view(s); if (!V.waiting.size) return []; const nm = i => i === null ? null : this.titles.get(V.items.get(i).t)?.t ?? '';
+    const rooms = l => l.map(m => ({ from: m.from, to: m.to, n: m.ids.reduce((q, i) => q + V.items.get(i).n, 0), ids: m.ids, first: nm(m.ids[0]), last: nm(m.ids.at(-1)) }));
     return plan(V.rows, V.G, V.waiting).steps.map(x => { const it = V.items.get(x.id), p = this.placesOf.get(it.t).find(q => q.item === x.id);
-      return { id: x.id, ...this.named(it.t), n: it.n, from: { shelf: s, row: p.row, from: p.from, to: p.to }, to: { shelf: s, row: x.row }, endRow: x.endRow, after: nm(x.after), before: nm(x.before), afterItem: x.after,
-        room: x.room.map(m => ({ from: m.from, to: m.to, n: m.ids.reduce((q, i) => q + V.items.get(i).n, 0), ids: m.ids, first: nm(m.ids[0]), last: nm(m.ids.at(-1)) })) }; });
+      return { id: x.id, ...this.named(it.t), n: it.n, from: { shelf: s, row: p.row, from: p.from, to: p.to }, to: { shelf: s, row: x.now.row }, right: x.now.right, after: nm(x.now.after), before: nm(x.now.before), afterItem: x.now.after, room: rooms(x.now.room),
+        list: { row: x.row, endRow: x.endRow, after: nm(x.after), before: nm(x.before), room: rooms(x.room) } }; /* list: one after the other, as the Excel sheet tells it */ });
   })); }
   /** The same, in the short shape the work list uses. */
   get moves() { return this.once('moves', [this.steps], () => this.steps.map(x => ({ ...x, t: x.titleId, to: { ...x.to, after: x.afterItem === null ? null : this.itemTitle(x.afterItem), afterItem: x.afterItem } }))); }

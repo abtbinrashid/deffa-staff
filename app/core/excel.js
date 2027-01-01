@@ -23,13 +23,13 @@ const shelfOf = n => /^رف ([a-z0-9]{1,8})$/.exec(n)?.[1] ?? null;
 /** {sheet: [[row values, colour]]} */
 function sheets(s) {
   const out = new Map(), t = id => s.titles.get(id), steps = new Map(s.steps.map(x => [x.id, x]));
-  const later = x => x.to.row === x.endRow ? '' : ` (ثم ينتقل لاحقًا إلى صف ${x.endRow} لإفساح المكان)`;
-  out.set(TODO, s.steps.map(x => [[null, num(x.from.shelf), x.title, x.n, `صف ${x.from.row} / ${span(x.from)}`, x.to.row, (x.after ?? 'أول الرف') + (later(x) && `\nضعه الآن في صف ${x.to.row}${later(x)}`) + x.room.map((m, k) => m.to === 11 || m.to < m.from % 11 ? `\nأفسح مكانًا أولًا (${k + 1}): انقل من يمين صف ${m.from} الكتب من «${m.first}» إلى «${m.last}» (عددها ${m.n}) إلى آخر صف ${m.to} من اليسار، بالترتيب نفسه.` : `\nأفسح مكانًا أولًا (${k + 1}): انقل من يسار صف ${m.from} الكتب من «${m.first}» إلى «${m.last}» (عددها ${m.n}) إلى أول صف ${m.to} من اليمين، بالترتيب نفسه.`).join(''), x.before ?? 'آخر الرف', x.id, x.id], null]));
+  const later = x => x.list.row === x.list.endRow ? '' : ` (ثم ينتقل لاحقًا إلى صف ${x.list.endRow} لإفساح المكان)`;
+  out.set(TODO, s.steps.map(x => [[null, num(x.from.shelf), x.title, x.n, `صف ${x.from.row} / ${span(x.from)}`, x.list.row, (x.list.after ?? 'أول الرف') + (later(x) && `\nضعه الآن في صف ${x.list.row}${later(x)}`) + x.list.room.map((m, k) => m.to === 11 || m.to < m.from % 11 ? `\nأفسح مكانًا أولًا (${k + 1}): انقل من يمين صف ${m.from} الكتب من «${m.first}» إلى «${m.last}» (عددها ${m.n}) إلى آخر صف ${m.to} من اليسار، بالترتيب نفسه.` : `\nأفسح مكانًا أولًا (${k + 1}): انقل من يسار صف ${m.from} الكتب من «${m.first}» إلى «${m.last}» (عددها ${m.n}) إلى أول صف ${m.to} من اليمين، بالترتيب نفسه.`).join(''), x.list.before ?? 'آخر الرف', x.id, x.id], null]));
   for (const sh of s.shelves) {
     const lines = new Map(); // one line for a title, however many places it stands in on this shelf
     for (let r = 1; r <= 15; r++) { let p = 1; for (const x of s.rows[`${sh.id}-${r}`] ?? []) { const l = lines.get(x.t) ?? lines.set(x.t, []).get(x.t); l.push({ ...x, r, from: p, to: p + x.n - 1 }); p += x.n; } }
     if (sh.books || lines.size) out.set(`رف ${sh.id}`, [...lines].map(([id, v]) => { const rs = v.map(x => x.r), st = t(id)?.unclear ? 'unclear' : v.some(x => x.p) ? 'move' : 'ok', ids = v.map(x => x.id);
-      const where = v.map(x => steps.get(x.id)).filter(Boolean).map(x => (x.after ? `صف ${x.to.row}: بعد «${x.after}»` : `صف ${x.to.row}: أول الرف`) + later(x)).join('\n');
+      const where = v.map(x => steps.get(x.id)).filter(Boolean).map(x => (x.list.after ? `صف ${x.list.row}: بعد «${x.list.after}»` : `صف ${x.list.row}: أول الرف`) + later(x)).join('\n');
       return [[new Set(rs).size === 1 ? rs[0] : rs.join('، '), v.map(span).join('، '), t(id)?.t ?? '', t(id)?.a || null, v.reduce((n, x) => n + x.n, 0), STATUS[st], where || null, t(id)?.note ?? null, ids.join(','), ids.join('\n')], COLOUR[st]]; }));
   }
   out.set(UNC, s.unclear.map(p => [[num(p.shelf), p.row, span(p), p.title, null, null, p.n, null, p.item, p.item], 'FFE699']));
