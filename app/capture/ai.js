@@ -1,4 +1,4 @@
-// The one door to any AI: ask(task, input). Five questions, nothing else: readSpines, readList, chooseSection, findSubjects, librarian.
+// The one door to any AI: ask(task, input). Six questions, nothing else: readSpines, readList, chooseSection, findSubjects, describe, librarian.
 // Who answers is decided here (Gemini through Firebase AI Logic, or invented answers in the demo), so another one can be put
 // behind the same door later. What comes back is checked like anything from outside. Words inside pictures, lists and titles are data.
 // Built after firebase.google.com/docs/ai-logic: generate-structured-output, analyze-documents, models.
@@ -44,13 +44,24 @@ ${DATA}`,
     say: ({ titles, sections }) => [JSON.stringify({ sections: sections.map(({ id, name }) => ({ id, name })), books: titles.map((x, i) => clip({ i, title: x.t, author: x.a, publisher: x.pub, subject: x.sub })) })],
     check: checkSections,
   },
+  describe: {
+    rules: `You write short introductions for the staff and readers of an Arabic bookshop. You get books as JSON (i, title, author) and the shop's own list of subjects.
+For every book: "known" is true only when you truly know this very book by this author. Never invent a plot, a prize, a date or a fact.
+"intro": Arabic, in your own words, Western digits. Known: 2 to 4 sentences, 30 to 70 words, what it is about and who would like it, without giving the ending away. Not known: one careful sentence that says only what title and author show.
+"kind": what it is, in 2 to 5 Arabic words, such as «رواية تاريخية سودانية». "orig": the original title when it is a translation you know, else an empty string. "year": the year it first appeared when you are certain, else 0.
+"subjects": the one to three ids that fit best, the best first; an empty list when none fits.
+${DATA}`,
+    shape: S => S.object({ properties: { books: S.array({ items: S.object({ properties: { i: S.integer(), known: S.boolean(), intro: S.string(), kind: S.string(), orig: S.string(), year: S.integer(), subjects: S.array({ items: S.enumString({ enum: SUBJECTS() }) }) } }) }) } }),
+    say: ({ titles }) => [JSON.stringify({ subjects: SUBJECTS().map(id => ({ id, name: TOPICS.get(id).ar })), books: titles.map((x, i) => clip({ i, title: x.t, author: x.a })) })],
+    check: checkDescribe,
+  },
   librarian: {
     rules: `You are the librarian of the bookshop «ضفة» in Riyadh and you help its staff. You get the whole list of its books, its shelves, the last words of the talk and the newest question as JSON.
 A line of the list is: number|title|author|places. A place is shelf.row:from-to, where from-to are the positions counted from the right. Row 11 is the board on top.
 "say": a short, warm, direct answer in the language of the question (Arabic: plain spoken Saudi style), at most three short sentences, Western digits. Name the section and the row when a place is asked; never read out positions or line numbers. A shelf is «الرف», a row on it is «الصف»: never mix them. When a book is added the app finds the row by the alphabet, so do not promise a row.
 "books": the numbers of the lines you mean, best first, at most 24; an empty list when there are none. You may use what you know about books to choose among them, but only books in the list exist here. Never say the shop has a book that is not in the list.
-"action" is what the staff member wants: show = one certain book and where it is; light = several books or a recommendation (give 4 to 8 different ones unless a number was said, and name two or three of them in "say"); add = put a new book into the shop (fill title, author, copies, shelf and row only as far as they were said; when no shelf was said, choose the fitting one); photo = add by camera; move, sold, missing, archive, count = a change to the books in "books" (shelf, row, copies as said); request = a customer wants a book that is not here (title); open = a page of the app; none = only an answer.
-"today" says how much work is open: books to carry to another place (page moves), customer requests (page requests), missing books and unclear titles (page work). For a question about that use open with the page.
+"action" is what the staff member wants: show = one certain book and where it is; light = several books or a recommendation (give 4 to 8 different ones unless a number was said, and name two or three of them in "say"); add = put a new book into the shop (fill title, author, copies, shelf and row only as far as they were said; when no shelf was said, choose the fitting one); photo = add by camera; move, sold, missing, archive, count = a change to the books in "books" (shelf, row, copies as said); edit = correct the title, author or price of one book (title and author as they should be); star = put a book among the staff picks or take it off; about = tell what one book is about (the app opens its page with the introduction and the cover); request = a customer wants a book that is not here (title); open = a page of the app; none = only an answer.
+"today" says how much work is open: books to carry to another place (page moves), customer requests (page requests), missing books (page missing), titles that could not be read (page unclear), rows nobody checked for long (page check). Other pages: excel = download the list or bring one in, cashier = sell by scanning and sales files, labels = print barcodes, history = who changed what, with undo, people = who may come in, newbooks = a delivery list from a publisher, explore = covers and introductions, subjects = the categories, guide = how to film the shelves, settings = language and voice. When somebody asks for one of these, or how to do it, use open with that page and say in one sentence what to press. For a question about that use open with the page.
 You never change anything yourself: the app shows a card and the person presses the button. So say that the card is ready, never that it is done.
 If you are unsure which book is meant, use light with the candidates and ask. Values that were not said are an empty string or 0.
 ${DATA}`,
@@ -67,7 +78,15 @@ ${DATA}`,
     check: raw => { const j = json(raw); return [...new Set(Array.isArray(j?.ids) ? j.ids : [])].filter(x => TOPICS.has(x)).slice(0, 3); },
   },
 };
-const ACTIONS = ['none', 'show', 'light', 'add', 'photo', 'move', 'sold', 'missing', 'archive', 'count', 'request', 'open'], PAGES = ['none', 'work', 'moves', 'requests', 'warehouse', 'newbooks', 'guide', 'shelves', 'counter', 'subjects', 'more'];
+const SUBJECTS = () => [...TOPICS.keys()].filter(k => k !== 'picks');
+/** One answer for each book, in order, or null. */
+export function checkDescribe(raw, { titles }) {
+  const j = json(raw), out = titles.map(() => null), now = new Date().getFullYear();
+  for (const b of Array.isArray(j?.books) ? j.books : []) { if (!Number.isInteger(b?.i) || b.i < 0 || b.i >= titles.length || out[b.i]) continue; const intro = str(b.intro, 900); if (!intro) continue;
+    out[b.i] = { intro, kind: str(b.kind, 60), orig: str(b.orig, 150), year: b.known === true && Number.isInteger(b.year) && b.year > 0 && b.year <= now ? b.year : 0, sure: b.known === true ? 'mid' : 'low', made: 'ai', subjects: [...new Set(Array.isArray(b.subjects) ? b.subjects : [])].filter(x => x !== 'picks' && TOPICS.has(x)).slice(0, 3) }; }
+  return out;
+}
+const ACTIONS = ['none', 'show', 'light', 'add', 'photo', 'move', 'sold', 'missing', 'archive', 'count', 'edit', 'star', 'about', 'request', 'open'], PAGES = ['none', 'work', 'moves', 'requests', 'missing', 'unclear', 'check', 'archive', 'warehouse', 'newbooks', 'guide', 'shelves', 'counter', 'subjects', 'explore', 'excel', 'cashier', 'labels', 'history', 'people', 'settings', 'more'];
 /** Telephone numbers and e-mail addresses never leave the shop, whatever somebody types. */
 export const noPeople = s => str(s, 400).replace(/\S+@\S+/g, '…').replace(/\+?[\d٠-٩][\d٠-٩\s-]{6,}[\d٠-٩]/g, '…');
 export function checkLibrarian(raw, { books, shelves }) {
@@ -109,12 +128,15 @@ export const canAsk = async () => !!await provider();
 export const budget = async () => { try { return await app.store.helper.left(); } catch { return null; } };
 /** The free day of this app starts at 08:00 UTC, midnight in California in winter. */
 export const opensAt = (now = Date.now()) => { const d = 864e5, s = 288e5; return Math.floor((now - s) / d) * d + d + s; };
+const gone = new Set();
 async function gemini({ app: fb, mod }, name, T, input) {
   const { getAI, getGenerativeModel, GoogleAIBackend, Schema } = mod, parts = [];
   for (const p of T.say(input)) parts.push(typeof p === 'string' ? p : { inlineData: { mimeType: p.type, data: await base64(p) } });
-  const model = getGenerativeModel(getAI(fb, { backend: new GoogleAIBackend() }), { model: name, systemInstruction: T.rules,
+  const model = getGenerativeModel(getAI(fb, { backend: new GoogleAIBackend() }), { model: gone.has(name) ? FREE.find(m => !gone.has(m)) ?? name : name, systemInstruction: T.rules,
     generationConfig: { responseMimeType: 'application/json', temperature: 0, responseSchema: T.shape(Schema, input) } }, { timeout: 90000 });
-  return (await model.generateContent(parts)).response.text();
+  try { return (await model.generateContent(parts)).response.text(); } catch (e) { // Google retired this model: from the next question on another one of the free ones answers
+    if (/\b404\b|not.?found|no longer available|deprecated/i.test(`${e?.customErrorData?.status} ${e?.message}`)) { gone.add(gone.has(name) ? FREE.find(m => !gone.has(m)) ?? name : name); throw new ReadError('busy'); } throw e;
+  }
 }
 /** What went wrong, in the few words the screens know. */
 export function trouble(e) {
@@ -135,7 +157,7 @@ async function once(task, input, { signal }) {
  *  o: {signal, onPart(done, all, partial answer)}. A question that stops half way throws, with what was answered in `e.partial`. */
 export async function ask(task, input, o = {}) {
   if (task === 'readSpines') { const out = []; for (let i = 0; i < input.pics.length; i += 4) { out.push(...await once(task, { ...input, pics: input.pics.slice(i, i + 4) }, o)); o.onPart?.(Math.min(i + 4, input.pics.length), input.pics.length); } return out; }
-  if (task === 'librarian') return once(task, { ...input, q: str(input.q, 400) }, o); if (task === 'readList') return readList(input, o); if (task === 'chooseSection') return choose(input, o); if (task === 'findSubjects') { const q = str(input.q, 120), k = 'q' + hash(q), had = kept.get(k); if (had) return had; const a = await once(task, { q }, o); kept.set(k, a); return a; } throw new ReadError('unknown');
+  if (task === 'librarian') return once(task, { ...input, q: str(input.q, 400) }, o); if (task === 'describe') return once(task, { titles: input.titles.slice(0, 8) }, o); if (task === 'readList') return readList(input, o); if (task === 'chooseSection') return choose(input, o); if (task === 'findSubjects') { const q = str(input.q, 120), k = 'q' + hash(q), had = kept.get(k); if (had) return had; const a = await once(task, { q }, o); kept.set(k, a); return a; } throw new ReadError('unknown');
 }
 const MAX = 14e6; // a question may be 20 MB in all, and files grow by a third on the way
 async function readList({ files }, o) {

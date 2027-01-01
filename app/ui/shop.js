@@ -7,6 +7,7 @@ import { places, openBook, sayPlace, hearNow } from './find.js';
 import { canSay } from './voice.js';
 import { SIGNS } from '../core/layout.js';
 import { PLACES } from '../shop3d/data.js';
+import { aboutBook, cover } from './about.js';
 import { createSide, moveOf, nextMove, didMove } from './side.js';
 import { about, alike, topicsOf, isPick, withPick, TOPICS, FIRST } from '../core/topics.js';
 
@@ -128,6 +129,7 @@ function card() {
     h('p', { class: 'at3' }, h('b', null, name(f.s), +f.s < 21 && `، ${w.shelfN(f.s)}`), h('span', null, w.rowN(f.r) + (f.r === 12 ? '' : ` · ${w.s3.nth(f.from, f.from + f.item.n - 1)}`)), h('span', null, w.copies(f.item.n)), lost && h('span', { class: 'am' }, w.isMissing)),
     mv ? [h('p', { class: 'way3' }, V.side.way(mv)), spines(mv), (mv.room || []).map(x => h('p', { class: 'room' }, w.work.room(x.n, x.from, x.to))), h('div', { class: 'acts' }, btn(w.work.did, 'main', e => done(mv, e.currentTarget), 'check'), btn(w.side.again, 'sec', () => toBook(id, b.id)), app.snap.moves.length > 1 && btn(w.side.next, 'sec', () => { const n = nextMove(id); toBook(n.id, n.t); }), btn(w.s3.more, 'sec', () => { const n = find(id); if (n) bookSheet(n.item, n.s, n.r); }))] :
     h('div', { class: 'acts' }, btn(w.took, 'main', e => act(() => app.store.sell(b.id, 1, { itemId: id }), w.tookDone(alt(b)), e.currentTarget)), lost ? btn(w.work.foundIt, 'sec', e => act(() => app.store.found(lost.id), w.work.foundDone, e.currentTarget)) : btn(w.notHere, 'sec', e => act(() => app.store.markMissing(id), w.notHereDone(alt(b)), e.currentTarget)), btn(w.s3.more, 'sec', () => { const n = find(id); if (n) bookSheet(n.item, n.s, n.r); })),
+    h('button', { type: 'button', class: 'aboutb', onclick: () => aboutBook(b.id) }, cover(b, 'mini'), h('b', null, w.ab.open), icon('back', 20)),
     topicsOf(b).length > 0 && h('div', { class: 'tchips' }, topicsOf(b).filter(k => k !== 'picks').slice(0, 5).map(k => topicChip(k)), h('button', { type: 'button', class: 'tchip more', onclick: () => app.go('#/shop/like/' + encodeURIComponent(b.id)) }, icon('kinds', 18), w.topic.near)),
     h('div', { class: 'links3' }, h('button', { type: 'button', class: 'pickit', 'aria-pressed': String(isPick(b)), onclick: e => act(() => app.store.editTitle(b.id, { tp: withPick(b, !isPick(b)) }), isPick(b) ? w.topic.unpicked : w.topic.picked, e.currentTarget) }, icon('star', 20), w.topic.pick), canSay && btn(w.hear, 'link', () => sayPlace(b.id), 'say'), h('a', { class: 'link', href: '#/book/' + encodeURIComponent(b.id) }, h('span', null, w.s3.map)))));
 }

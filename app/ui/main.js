@@ -26,7 +26,7 @@ function frame() {
   const w = W(), tab = (k, to, ic) => h('a', { href: to, 'data-k': k }, icon(ic, 26), h('span', null, w.nav[k]), (k === 'work' || k === 'more') && h('b', { class: 'dot', hidden: true }));
   main = h('main', { id: 'main', tabindex: -1 });
   fill(root, h('div', { class: 'frame-app' }, h('header', { class: 'top' }, h('a', { href: '#/shop', class: 'home', 'aria-label': w.view3d }, mark()), h('span', { id: 'sync', role: 'status' }), h('button', { type: 'button', class: 'libtop', onclick: () => app.librarian() }, icon('bulb', 22), h('span', null, w.lib.title)), app.me?.role === 'owner' && !app.demo && h('a', { href: '#/more/people', class: 'who3', 'aria-label': w.more.people }, icon('people', 22), h('span', null, w.more.people), h('b', { hidden: true })), h('button', { type: 'button', class: 'lang', lang: w.otherCode, 'aria-label': w.other, onclick: () => app.setLang(w.otherCode) }, w.otherCode === 'en' ? 'EN' : 'ع')),
-    main, h('nav', { class: 'tabs', 'aria-label': w.app }, tab('shelves', '#/shop', 'shelves'), tab('find', '#/find', 'find'), h('button', { type: 'button', class: 'plus', 'aria-label': w.nav.add, onclick: () => app.add(here()) }, h('i', null, icon('plus', 34)), h('span', null, w.nav.add)), tab('work', '#/work', 'work'), tab('more', '#/more', 'more'))));
+    main, h('nav', { class: 'tabs', 'aria-label': w.app }, tab('shelves', '#/shop', 'shelves'), tab('find', '#/find', 'explore'), h('button', { type: 'button', class: 'plus', 'aria-label': w.nav.add, onclick: () => app.add(here()) }, h('i', null, icon('plus', 34)), h('span', null, w.nav.add)), tab('work', '#/work', 'work'), tab('more', '#/more', 'more'))));
   hereNow = ''; route(true); marks();
 }
 /** The big plus knows which shelf you are looking at. */
@@ -43,10 +43,11 @@ async function route(again) {
     else if (a === 'work' || a === 'more') { const m = await import(a === 'work' ? './work.js' : './more.js'); if (hereNow !== key) return; s = a === 'work' ? m.workScreen(main, b) : m.moreScreen(main, b, c); }
     else if (a === 'guide') { const m = await import('./lesson.js'); if (hereNow !== key) return; s = m.lessonScreen(main, () => b ? app.add({ shelf: b, ...(c ? { row: +c } : {}) }) : app.go('#/shop')); }
     else if (a === 'subjects') { const m = await import('./subjects.js'); if (hereNow !== key) return; s = m.subjectsScreen(main); }
+    else if (a === 'about') { const m = await import('./about.js'); if (hereNow !== key) return; s = m.aboutScreen(main, b); }
     else s = F.findScreen(main);
   } catch (e) { console.error(e); fill(main, h('div', { class: 'page' }, h('p', { class: 'empty', role: 'alert' }, navigator.onLine ? W().err.unknown : W().err.offline), btn(W().again, 'main wideb', () => route(true)))); }
-  screen = s; const k = { book: 'find', shop: 'shelves', shelf: 'shelves', new: 'work', carry: 'work', store: 'more', guide: 'more', subjects: 'more' }[a] || a; root.querySelectorAll('.tabs a').forEach(e => e.dataset.k === k ? e.setAttribute('aria-current', 'page') : e.removeAttribute('aria-current'));
-  if (a !== 'shelf' || !c) main.scrollTop = again ? main.scrollTop : a === 'book' ? 0 : scrolls.get(key) || 0;
+  screen = s; const k = { book: 'find', about: 'find', shop: 'shelves', shelf: 'shelves', new: 'work', carry: 'work', store: 'more', guide: 'more', subjects: 'more' }[a] || a; root.querySelectorAll('.tabs a').forEach(e => e.dataset.k === k ? e.setAttribute('aria-current', 'page') : e.removeAttribute('aria-current'));
+  if (a !== 'shelf' || !c) main.scrollTop = again ? main.scrollTop : a === 'book' || a === 'about' ? 0 : scrolls.get(key) || 0;
 }
 function marks() {
   const w = W(), s = app.snap, e = document.getElementById('sync'); if (!s || !e) return;
@@ -65,7 +66,7 @@ const tellLater = r => { const box = document.getElementById('toast'), f = () =>
 function live(s) {
   const first = !app.snap; app.snap = s; if (!main) return frame();
   const hit = s.requests.filter(r => r.match && r.state !== 'told').map(r => r.id); if (arrived && hit.some(i => !arrived.has(i))) { const r = s.requests.find(r => !arrived.has(r.id) && hit.includes(r.id)); tellLater(r); } arrived = new Set(hit);
-  screen?.draw?.(); marks();
+  screen?.draw?.(); marks(); import('./caretaker.js').then(m => m.care(), () => {}); // new books are looked after when it is quiet
 }
 function gate({ state: st, me }) {
   const was = state, wasOwner = app.me?.role === 'owner'; state = st; app.me = me; if ((st === 'owner') !== (wasOwner && !!door)) watchDoor();

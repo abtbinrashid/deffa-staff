@@ -121,7 +121,7 @@ export function understand(q) {
 }
 /** Marked by the staff as a book to recommend, kept with its subjects. */
 export const isPick = t => topicsOf(t).includes('picks');
-export const withPick = (t, on) => { const l = topicsOf(t).filter(x => x !== 'picks'); return (on ? ['picks', ...l] : l).join(','); };
+export const withPick = (t, on) => { const l = String(t?.tp ?? '').split(',').filter(x => x && x !== 'picks'); return (on ? ['picks', ...l] : l).join(','); };
 /** Books about what was asked. titles: Map id -> record. -> {ids: subjects, list: title ids, wide: no book had all of it} */
 export function about(q, titles) {
   const u = understand(q); if (!u.groups.length) return { ...u, list: [], wide: false };

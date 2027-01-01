@@ -4,6 +4,7 @@ import { Engine, actions, Refused } from './engine.js';
 import { commit } from './commit.js';
 import { newId, AI_A_DAY } from './model.js';
 import { saleLine } from './wire.js';
+import { aboutStore } from './about.js';
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 /** A small stand-in for the database: whole documents, one writer at a time. */
@@ -14,7 +15,7 @@ export class Memory {
       if (this.delay) await wait(this.delay); if (this.down) throw Object.assign(new Error('offline'), { offline: true });
       const puts = [], out = await f({ get: async p => structuredClone(this.docs.get(p) ?? null), set: (p, d) => puts.push([p, structuredClone({ ...d, by, at: Date.now() })]) });
       for (const [p, d] of puts) this.docs.set(p, d); this.keep?.(puts);
-      for (const cb of this.listeners) cb(puts.filter(([p]) => !/^(log|pics|sales)\//.test(p)));
+      for (const cb of this.listeners) cb(puts.filter(([p]) => !/^(log|pics|sales|about|covers)\//.test(p)));
       return out;
     });
     this.lock = p.catch(() => {}); return p;
@@ -30,7 +31,7 @@ export function createDemoStore({ memory = new Memory(), delay = 0, books = true
   const tell = () => { for (const cb of subs) cb({ state, me: me && { ...me } }); };
   const enter = uid => {
     E.dropPics(); E.reset(); const m = uid && memory.members.get(uid); me = m ? { uid, name: m.name, email: m.email, role: m.role, verified: true, asked: true } : null; state = me ? me.role : 'out';
-    if (['staff', 'owner'].includes(state)) { E.me = me; for (const [p, d] of memory.docs) if (!/^(log|pics|sales)\//.test(p)) E.book.absorb(p, structuredClone(d)); E.ready = true; E.refresh(); }
+    if (['staff', 'owner'].includes(state)) { E.me = me; for (const [p, d] of memory.docs) if (!/^(log|pics|sales|about|covers)\//.test(p)) E.book.absorb(p, structuredClone(d)); E.ready = true; E.refresh(); }
     E.snap = null; tell();
   };
   const owner = () => { if (me?.role !== 'owner') throw new Refused('not-allowed'); };
@@ -58,6 +59,7 @@ export function createDemoStore({ memory = new Memory(), delay = 0, books = true
     async sales(day) { return (memory.docs.get('sales/' + day)?.l ?? []).map(saleLine); },
     async lastSales() { const M = new Map(); for (const [p, d] of memory.docs) if (p.startsWith('sales/')) for (const l of d.l.map(saleLine)) M.set(l.titleId, Math.max(l.at, M.get(l.titleId) ?? 0)); return M; },
     helper: { n: 0, full: false, async left() { return { most: AI_A_DAY, full: this.full || this.n >= AI_A_DAY, left: this.full ? 0 : AI_A_DAY - this.n }; }, async take() { if (this.full || this.n >= AI_A_DAY) throw new Refused('quota'); this.n++; }, async stop() { this.full = true; } },
+    about: aboutStore({ get: async p => memory.docs.get(p) ?? null, set: async puts => { for (const [p, d] of puts) memory.docs.set(p, { ...d }); } }),
     async forgetDevice() { enter(null); }, close() {},
     demo: { as: r => enter({ owner: 'u-owner', staff: 'u-staff', waiting: 'u-wait' }[r] ?? null), offline(v) { memory.down = v; if (!v) E.drain(); }, memory, engine: E },
   };

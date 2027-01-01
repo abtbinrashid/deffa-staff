@@ -6,7 +6,9 @@ import { places, openBook } from './find.js';
 import { landed } from './add.js';
 import { lightBooks } from './shop.js';
 import { listen, canHear } from './voice.js';
-import { rowsFor, shelfBooks } from './shelves.js';
+import { rowsFor, shelfBooks, editSheet } from './shelves.js';
+import { aboutBook } from './about.js';
+import { isPick, withPick } from '../core/topics.js';
 
 let P = null, talk = [], turn = 0; // the small screen, what was said (this page only), and which question is the latest
 const phone = matchMedia('(max-width:899px)');
@@ -44,6 +46,9 @@ function build() {
     const say = a.say && h('p', null, t(a.say)), b = a.books, one = b[0];
     if (a.action === 'add') return put(say, addCard(a));
     if (a.action === 'request') return put(say, btn(w.req.add, 'main', () => app.request({ title: a.title || alt(title(one)) }), 'plus'));
+    if (a.action === 'about' && one) { put(say, books([one])); if (phone.matches) shut(); return aboutBook(one); }
+    if (a.action === 'edit' && one) { const x = title(one); return put(say, books([one]), btn(w.editBook, 'main', () => editSheet({ ...x, unclear: false, t: a.title || x.t, a: a.author || x.a }), 'pen')); }
+    if (a.action === 'star' && one) return put(say, b.slice(0, 6).map(id => { const x = title(id), on = isPick(x), c = h('div', { class: 'libcard' }, h('h3', null, t(alt(x))), btn(on ? w.topic.unpicked : w.topic.pick, 'main', async e => { const s = on ? w.topic.unpicked : w.topic.picked; if (await act(() => app.store.editTitle(id, { tp: withPick(x, !on) }), s, e.currentTarget)) finish(c, s); }, 'star')); return c; }));
     if (a.action === 'photo') return put(say, h('div', { class: 'acts' }, btn(w.oneBook, 'main', () => app.capture({ kind: 'one', ...at(a) }), 'cam'), btn(w.wholeRow, 'sec', () => app.capture({ kind: 'row', ...at(a) }), 'video')));
     if (a.action === 'open' && PAGES[a.page]) { put(say, btn(w.open, 'sec', () => leave(PAGES[a.page]), 'shelves')); return leave(PAGES[a.page]); }
     if (['move', 'sold', 'missing', 'archive', 'count'].includes(a.action) && one) return put(say, b.slice(0, 4).map(id => changeCard(a, id)));
@@ -81,7 +86,7 @@ function build() {
   first(); return el;
 }
 const at = a => a.shelf ? { shelf: a.shelf, ...(a.row ? { row: a.row } : {}) } : {};
-const PAGES = { work: '#/work', moves: '#/work', requests: '#/work/requests', warehouse: '#/store', newbooks: '#/new', guide: '#/guide', shelves: '#/shelves', counter: '#/shop/42', subjects: '#/subjects', more: '#/more' };
+const PAGES = { work: '#/work', moves: '#/work', requests: '#/work/requests', warehouse: '#/store', newbooks: '#/new', guide: '#/guide', shelves: '#/shelves', counter: '#/shop/42', subjects: '#/subjects', explore: '#/find', missing: '#/work/missing', unclear: '#/work/unclear', check: '#/work/check', archive: '#/work/archive', excel: '#/more/excel', cashier: '#/more/cashier', labels: '#/more/labels', history: '#/more/history', people: '#/more/people', settings: '#/more/settings', more: '#/more' };
 
 /** The whole list in short lines: number|title|author|shelf.row:from-to ... No people, prices or notes. */
 let made = null;

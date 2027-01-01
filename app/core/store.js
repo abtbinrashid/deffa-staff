@@ -5,6 +5,7 @@ import { commit } from './commit.js';
 import { openLocal } from './local.js';
 import { verifier, backHere } from './verify.js';
 import { saleLine } from './wire.js';
+import { aboutStore } from './about.js';
 import { AI_A_DAY, aiDay } from './model.js';
 
 const LIVE = ['rows', 'titles', 'archive', 'missing', 'requests', 'arrivals', 'warehouse', 'learn'], OVERLAP = 120000;
@@ -61,7 +62,7 @@ export function createStore({ config, emulator, name } = {}) {
     db ??= F.initializeFirestore(app, { localCache: F.memoryLocalCache(), ignoreUndefinedProperties: true });
     if (emulator && !loadDb.done) { loadDb.done = true; F.connectFirestoreEmulator(db, emulator.host ?? '127.0.0.1', emulator.firestore); }
   }
-  const forget = async () => { stop(); member?.(); member = null; E.reset(); E.dropPics(); E.local = null; const l = local; local = null; await l?.destroy(); };
+  const forget = async () => { stop(); member?.(); member = null; E.reset(); E.dropPics(); E.local = null; const l = local; local = null; await l?.destroy(); about.forget(); };
 
   async function enter(u) {
     const me = ++round; user = u; arrive.tried = null; stop(); member?.(); member = null;
@@ -123,6 +124,12 @@ export function createStore({ config, emulator, name } = {}) {
   const setRole = (uid, role) => tr((async () => { owner(); await loadDb(); if (uid === user.uid) throw new Refused('not-yourself'); await F.updateDoc(F.doc(db, 'members/' + uid), { role, roleAt: F.serverTimestamp(), roleBy: user.uid }); })());
   const person = d => ({ uid: d.id, ...ms(d.data()) }), waitingQ = () => F.query(F.collection(db, 'members'), F.where('role', '==', 'waiting'), F.limit(100));
 
+  /** Introductions and covers: plain documents, stamped with who and when. */
+  const about = aboutStore({
+    get: path => tr((async () => { await loadDb(); reads++; const s = await F.getDoc(F.doc(db, path)); if (!s.exists()) return null; const d = s.data(); return d.d ? { ...d, d: d.d.toUint8Array() } : d; })()),
+    set: puts => tr((async () => { await loadDb(); const b = F.writeBatch(db); for (const [p, d] of puts) b.set(F.doc(db, p), { ...d, ...(d.d ? { d: F.Bytes.fromUint8Array(d.d) } : {}), by: user.uid, at: F.serverTimestamp() }); await b.commit(); })()),
+  }, () => local);
+
   return { ...actions(E), kind: 'firebase',
     auth: {
       onChange(cb) { subs.add(cb); if (state) cb({ state, me: E.meNow }); return () => subs.delete(cb); },
@@ -170,6 +177,7 @@ export function createStore({ config, emulator, name } = {}) {
       take: () => tr((async () => { await loadDb(); await F.runTransaction(db, async t => { const r = F.doc(db, 'usage/' + aiDay()), s = await t.get(r), d = s.exists() ? s.data() : { n: 0, full: false }; if (d.full || d.n >= AI_A_DAY) throw new Refused('quota'); t.set(r, { n: d.n + 1, full: false, by: user.uid, at: F.serverTimestamp() }); }); })()),
       stop: () => tr((async () => { await loadDb(); await F.runTransaction(db, async t => { const r = F.doc(db, 'usage/' + aiDay()), s = await t.get(r); if (s.exists() && s.data().full) return; t.set(r, { n: s.exists() ? s.data().n : 0, full: true, by: user.uid, at: F.serverTimestamp() }); }); })()),
     },
+    about,
     /** For screens that read pictures with Firebase AI Logic. */
     ai: async () => { if (!config.reader) return null; await ready; return { app: await aiApp(), mod: await import('../vendor/ai.js') }; },
     async forgetDevice() { await ready; await forget(); await A.signOut(auth); },

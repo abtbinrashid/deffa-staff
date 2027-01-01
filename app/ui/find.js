@@ -6,6 +6,7 @@ import { plan, elevation } from './map.js';
 import { plain } from '../core/norm.js';
 import { about } from '../core/topics.js';
 import { openTopic, topicName } from './shop.js';
+import { explore, aboutBook, cover } from './about.js';
 import { listen, canHear, say, canSay, hush } from './voice.js';
 
 let q = '', stop = null, asked = false, spoke = '';
@@ -69,9 +70,9 @@ export function findScreen(root, id) {
       shown = sig;
       if (typed && !r.length) fill(list, topicLine() || h('div', { class: 'nohit' }, h('h2', null, w.noFound), h('p', null, w.noFoundHow), h('div', { class: 'acts' }, btn(w.reqIt, 'main', () => app.request({ title: q }), 'flag'), btn(w.addIt, 'sec', () => app.add({ title: q }), 'plus'))));
       else if (typed) fill(list, topicLine(), h('h2', { class: 'lh' }, far(r[0]) ? w.near : w.which), r.slice(0, 30).map(x => hit(x.title, at(x.title.id))));
-      else fill(list, rec.length > 0 && [h('h2', { class: 'lh' }, w.recent), rec.map(b => hit(b, at(b.id)))]);
+      else if (!id) explore(list); else fill(list, rec.length > 0 && [h('h2', { class: 'lh' }, w.recent), rec.map(b => hit(b, at(b.id)))]);
     }
-    if (id) answer(); else if (innerWidth >= 900) fill(out, h('div', { class: 'idle' }, plan(app.snap.shelves, null, { label: w.allShelves })));
+    root.firstChild.classList.toggle('exp', !id); if (id) answer();
   }
   let sigA = '';
   function answer() {
@@ -99,6 +100,7 @@ export function bookCard(b, ps, state) {
     h('button', { type: 'button', class: 'place', 'aria-label': `${w.say(shelfName(p.shelf), p.row, p.from, p.to)} ${canSay ? w.hear : ''}`, onclick: () => sayPlace(b.id) }, shelf?.section && h('span', { class: 'sect' }, t(shelf.section)), cell(w.shelf, shelfName(p.shelf), ''), cell(w.row, p.row > 10 ? w.rowN(p.row) : p.row, p.row > 10 ? '' : w.fromTop, p.row > 10), cell(p.to > p.from ? w.booksL : w.book, h('bdi', { dir: 'ltr' }, p.to > p.from ? `${p.to}-${p.from}` : span), w.fromRight, String(span).length > 3)),
     lost && h('p', { class: 'lost' }, icon('flag', 22), w.isMissing),
     h('div', { class: 'headrow' }, head, canSay && iconBtn(w.hear, 'say', () => sayPlace(b.id), 'hearit')),
+    h('button', { type: 'button', class: 'aboutb', onclick: () => aboutBook(b.id) }, cover(b, 'mini'), h('b', null, w.ab.open), icon('back', 20)),
     h('div', { class: 'both' }, h('div', { class: 'scene', dir: 'rtl' }, side(R, w.rightOf, w.edge), h('div', { class: 'nb me' }, face(b, 132, { min: 34 }), h('span', { class: 'cap' }, h('b', null, w.copies(n)), app.snap.raw.stock(b.id) > 0 && h('small', null, w.st.also(app.snap.raw.stock(b.id))))), side(L, w.leftOf, w.rowEnd)),
     h('div', { class: 'maps' }, map, shelf && elevation(shelf, p.row, (((p.from + p.to) / 2) - .5) / Math.max(1, total)))),
     ps.length > 1 && h('div', { class: 'also' }, h('h2', null, w.also), ps.slice(1).map(x => h('a', { href: `#/shelf/${x.shelf}/${x.row}/${encodeURIComponent(b.id)}` }, `${placeText(x.shelf, x.row)}، ${w.book} ${x.from}`))),

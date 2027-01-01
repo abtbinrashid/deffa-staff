@@ -3,6 +3,7 @@ import { app, W, h, fill, t, btn, icon, act, title, sheet, toast, pref, pickFile
 import { face, alt } from './spine.js';
 import { shelfBooks, rowItems, rowsFor } from './shelves.js';
 import { places } from './find.js';
+import { plain } from '../core/norm.js';
 
 export function moreScreen(root, kind, arg) {
   const w = W(), m = w.more, body = h('div'), owner = app.me?.role === 'owner';
@@ -14,7 +15,7 @@ export function moreScreen(root, kind, arg) {
     const count = () => { const n = app.waiting || 0, e = body.querySelector('.wn'); if (e) { e.hidden = !n; e.textContent = n; } }; count();
     return { draw: count };
   }
-  return ({ people, excel, labels, cashier, history, settings })[kind]?.(body, arg) || { draw() {} };
+  return ({ people, excel, labels, cashier, history: changes, settings })[kind]?.(body, arg) || { draw() {} };
 }
 function people(body) {
   const w = W(), p = w.people; if (app.me?.role !== 'owner') { fill(body, h('p', { class: 'empty' }, w.err.denied)); return; } fill(body, wait(p.loading));
@@ -39,7 +40,8 @@ function people(body) {
 }
 function excel(body) {
   const w = W(), x = w.xl, out = h('div', { class: 'preview' });
-  fill(body, act2('get', x.out, x.outHow, () => making(() => app.store.exportExcel(), `deffa-${today()}.xlsx`)), act2('put', x.in, x.inHow, async () => { const [f] = await pickFile('.xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv'); if (f) preview(() => app.store.importExcel(f), out); }), out);
+  fill(body, act2('get', x.out, x.outHow, () => making(() => app.store.exportExcel(), `deffa-${today()}.xlsx`)), act2('put', x.in, x.inHow, async () => { const [f] = await pickFile('.xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv'); if (f) preview(() => app.store.importExcel(f), out); }), out,
+    app.me?.role === 'owner' && app.store.about && act2('put', w.ab.file, w.ab.fileHow, async () => { const [f] = await pickFile('.json,application/json'); if (f) bringAbout(f, out); }));
 }
 function cashier(body) {
   const w = W(), c = w.cash, out = h('div', { class: 'preview' }), sold = h('ol', { class: 'wlist soldlist' });
@@ -72,6 +74,26 @@ function settings(body) {
   fill(body, seg(s.lang, [['ar', 'العربية'], ['en', 'English']], app.lang, v => app.setLang(v)), seg(s.speak, [[true, s.on], [false, s.off]], pref('speak') !== false, v => pref('speak', v)), seg(s.from, [['counter', w.mapCounter], ['door', w.mapDoor]], pref('from') === 'door' ? 'door' : 'counter', v => pref('from', v)),
     h('div', { class: 'setrow' }, h('span', null, s.guideAgain), btn(w.yes, 'sec', () => { pref('guide', 0); toast(s.guideOn); })), h('p', { class: 'sub pad' }, s.voiceNote),
     h('div', { class: 'forget' }, h('p', null, s.forgetHow), btn(s.forget, 'sec', () => sure(s.forget + '؟'.repeat(app.lang === 'ar' ? 1 : 0), s.forgetGo, () => app.forget()), 'out')));
+}
+/** Introductions and covers made elsewhere: {books: [{id, t, a, about, cover: {d: base64, w, h}}]}. A book is found by its number, or by title and author. */
+async function bringAbout(file, out) {
+  const w = W(), a = w.ab, say = h('p', { class: 'wait', role: 'status' }, h('i', { 'aria-hidden': 'true' }), h('span', null, w.xl.readingF)); fill(out, say);
+  try {
+    const list = JSON.parse(await file.text()).books, T = app.snap.raw.titles, key = (t, a) => plain(t) + '|' + plain(a ?? ''), by = new Map([...T.values()].map(b => [key(b.t, b.a), b.id])), put = [];
+    for (const x of list) { const id = T.has(x.id) ? x.id : by.get(key(x.t, x.a)); if (id) put.push({ id, about: x.about, ...(x.cover ? { cover: { d: Uint8Array.from(atob(x.cover.d), c => c.charCodeAt(0)), w: x.cover.w, h: x.cover.h } } : {}) }); }
+    await app.store.about.many(put, (i, n) => { say.lastChild.textContent = a.fileAt(i, n); }); fill(out, h('p', { class: 'fine' }, icon('check', 40), a.fileDone(put.length)));
+  } catch (e) { console.warn('file', e); fill(out, h('p', { class: 'empty', role: 'alert' }, e instanceof SyntaxError || e instanceof TypeError ? w.xl.badFile : why(e))); }
+}
+/** Who changed what, newest first, each with its way back. What the librarian does by itself stands here too. */
+function changes(body) {
+  const w = W(), c = w.chg; fill(body, wait(w.loading)); let over = false;
+  const names = l => { const b = JSON.parse(l.b), a = JSON.parse(l.a), ids = new Set([...Object.keys(a.titles ?? {}), ...Object.keys(b.titles ?? {})]); for (const k of new Set([...Object.keys(a.rows ?? {}), ...Object.keys(b.rows ?? {})])) { const at = v => new Map((v ?? []).map(x => [x.id, x])), A = at(a.rows?.[k]), B = at(b.rows?.[k]); for (const [i, x] of [...A, ...B]) if (A.get(i)?.n !== B.get(i)?.n) ids.add(x.t); } return [...ids].map(title).filter(Boolean).map(alt); };
+  const when = at => new Date(at).toLocaleString(app.lang === 'ar' ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  async function load() {
+    let l; try { l = await app.store.log({ limit: 60 }); } catch (e) { return fill(body, h('p', { class: 'empty', role: 'alert' }, why(e)), btn(w.again, 'main wideb', load)); } if (over) return;
+    fill(body, l.length ? h('ul', { class: 'wlist' }, l.map(x => { let n = []; try { n = names(x); } catch { /* an old line */ } return h('li', { class: 'wk' }, h('div', { class: 'hx' }, h('b', { class: 'ti' }, c.ops[x.op] ?? c.other), n.length > 0 && h('p', null, t(n.slice(0, 3).join('، ') + (n.length > 3 ? ` +${n.length - 3}` : ''))), h('small', null, `${x.who} · ${when(x.at)}`)), h('div', { class: 'wa' }, x.op !== 'undo' && btn(w.undo, 'link', async e => { if (await act(() => app.store.undoLog(x), w.undone, e.currentTarget)) load(); }, 'undo'))); })) : h('p', { class: 'empty' }, c.none));
+  }
+  load(); return { draw() {}, leave() { over = true; } };
 }
 // ---------- small helpers of this screen
 /** A big button with one line under it that says what it does. */
