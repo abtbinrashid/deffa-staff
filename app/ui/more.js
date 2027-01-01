@@ -9,8 +9,8 @@ export function moreScreen(root, kind, arg) {
   const head = kind ? h('div', { class: 'pagehead' }, h('a', { class: 'ib', href: '#/more', 'aria-label': w.back }, icon('back')), h('h1', null, m[kind] || m.title)) : h('div', { class: 'pagehead' }, h('h1', null, m.title), app.me?.name && h('span', { class: 'sub' }, t(app.me.name)));
   fill(root, h('div', { class: 'page' }, head, body));
   if (!kind) {
-    const rows = [owner && ['people', 'people'], ['excel', 'file'], ['store', 'box', '#/store'], ['labels', 'tag'], ['cashier', 'cash'], ['archive', 'flag', '#/work/archive'], owner && ['history', 'clock'], ['settings', 'gear']].filter(Boolean);
-    fill(body, h('nav', { class: 'piles' }, rows.map(([k, ic, to]) => h('a', { href: to || '#/more/' + k }, icon(ic, 28), h('span', null, m[k]), k === 'people' && h('b', { class: 'wn', hidden: true }), icon('back')))), btn(w.signOut, 'sec wideb', () => app.signOut(), 'out'));
+    const rows = [owner && ['people', 'people'], ['subjects', 'bulb', '#/subjects'], ['lesson', 'video', '#/guide'], ['excel', 'file'], ['store', 'box', '#/store'], ['labels', 'tag'], ['cashier', 'cash'], ['archive', 'flag', '#/work/archive'], owner && ['history', 'clock'], ['settings', 'gear']].filter(Boolean);
+    fill(body, h('nav', { class: 'piles' }, rows.map(([k, ic, to]) => h('a', { href: to || '#/more/' + k }, icon(ic, 28), h('span', null, k === 'subjects' ? w.subj.title : k === 'lesson' ? w.lesson.title : m[k]), k === 'people' && h('b', { class: 'wn', hidden: true }), icon('back')))), btn(w.signOut, 'sec wideb', () => app.signOut(), 'out'));
     const count = () => { const n = app.waiting || 0, e = body.querySelector('.wn'); if (e) { e.hidden = !n; e.textContent = n; } }; count();
     return { draw: count };
   }

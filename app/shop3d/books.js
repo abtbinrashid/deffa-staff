@@ -22,14 +22,14 @@ const VERT = `
 #include <common>
 #include <batching_pars_vertex>
 attribute vec4 tint, baked; uniform float uGain;
-centroid varying vec2 vUv; centroid varying vec3 vT, vL, vN, vP; centroid varying float vTex, vOpen;
+centroid varying vec2 vUv; centroid varying vec3 vT, vL, vN, vP; centroid varying float vTex, vOpen; varying float vLit;
 void main(){
   vUv = uv; vT = pow(tint.rgb, vec3(2.2)); vTex = tint.a;
   mat4 M = modelMatrix;
   #ifdef USE_BATCHING
     M = modelMatrix * getBatchingMatrix(getIndirectIndex(gl_DrawID));
   #endif
-  vOpen = smoothstep(.015, .15, M[0].w); M[0].w = 0.;
+  vOpen = smoothstep(.015, .15, M[0].w); M[0].w = 0.; vLit = M[1].w; M[1].w = 0.;
   vN = normalize(mat3(M) * normal);
   vec3 room = vec3(.93, .9, .85) * (.86 + .16 * vN.y), b = baked.rgb * 2. * uGain;
   vL = mix(b, max(b, room), vOpen);
@@ -38,7 +38,7 @@ void main(){
 }`;
 const FRAG = `
 uniform sampler2D map, env; uniform vec4 uRect; uniform float uDim, uOn;
-centroid varying vec2 vUv; centroid varying vec3 vT, vL, vN, vP; centroid varying float vTex, vOpen;
+centroid varying vec2 vUv; centroid varying vec3 vT, vL, vN, vP; centroid varying float vTex, vOpen; varying float vLit;
 #include <common>
 void main(){
   vec3 a = mix(vT, texture2D(map, (vUv - uRect.xy) / (uRect.zw - uRect.xy)).rgb, vTex * uOn);
@@ -46,7 +46,7 @@ void main(){
   vec2 e = vec2(atan(R.z, R.x) * .15915494 + .5, 1. - acos(clamp(R.y, -1., 1.)) * .31830989);
   float f = .025 + .35 * pow(1. - max(dot(N, V), 0.), 5.);
   vec3 s = textureLod(env, e, 4.).rgb * f * vTex * clamp(dot(vL, vec3(.4)), .15, 1.2);
-  gl_FragColor = vec4(max(a * vL + s, 0.) * uDim, 1.);
+  gl_FragColor = vec4(max(a * vL + s, 0.) * mix(uDim, 1.06, vLit), 1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -206,7 +206,7 @@ export function createBooks({ places, renderer, gain = 1, onChange = () => {}, p
       let open; if (b.free) { m4.compose(b.free.p, b.free.q, ONE); open = b.free.open ?? 1; more = more || !!b.anim; } else {
         q4.identity(); if (b.q && b.lean) q4.slerp(b.q, b.lean); if (b.rot) q4.multiply(q5.setFromAxisAngle(UP, b.rot)); if (b.lie) q4.multiply(q5.copy(I4).slerp(LIE, b.lie));
         P3.set(b.pos.x, b.pos.y + .006 * b.hov, b.pos.z + .022 * b.hov); m4.compose(P3, q4, ONE).premultiply(matAt(b.at, b.pos.x, mA)); open = Math.max(0, P3.z - (places[b.at]?.loose ? -.17 : BOOK_Z)); }
-      m4.elements[3] = open; if (b.batch) b.batch.setMatrixAt(b.bi, m4); if (b.mesh) { b.mesh.matrix.copy(m4); b.mesh.matrixWorldNeedsUpdate = true; } if (more) live = true; else awake.delete(b);
+      m4.elements[3] = open; m4.elements[7] = b.lit ? 1 : 0; if (b.batch) b.batch.setMatrixAt(b.bi, m4); if (b.mesh) { b.mesh.matrix.copy(m4); b.mesh.matrixWorldNeedsUpdate = true; } if (more) live = true; else awake.delete(b);
     }
     return near0(dim, 'value', S.dimTo, q * .7) || live;
   }
@@ -218,9 +218,10 @@ export function createBooks({ places, renderer, gain = 1, onChange = () => {}, p
 
   // ---------- standing out: chosen books keep their light, the rest dims
   let hover = null; const setHover = b => { if (b === hover) return; if (hover) wake(hover); hover = b; if (b) wake(b); onChange(); };
-  function dress(b) { const here = !S.only || places[S.target.get(b)?.b ?? b.at]?.display === S.only; const f = S.focus.has(b.g), alone = !!b.sharp || f; if (alone) solo(b).material = b.sharp ? (f ? b.sharp.hi : b.sharp.lo) : brightOf(b.base); if (b.mesh) b.mesh.visible = alone && here; b.batch?.setVisibleAt(b.bi, !alone && here); }
+  function dress(b) { const here = !S.only || places[S.target.get(b)?.b ?? b.at]?.display === S.only; const f = S.focus.has(b.g) && !S.many, alone = !!b.sharp || f; if (alone) solo(b).material = b.sharp ? (f ? b.sharp.hi : b.sharp.lo) : brightOf(b.base); if (b.mesh) b.mesh.visible = alone && here; b.batch?.setVisibleAt(b.bi, !alone && here); }
   function setOnly(k) { if ((S.only ?? 0) === k) return; S.only = k; books.forEach(dress); onChange(); } // before a table only what stands on that table
-  function setFocus(gids, d = .5) { const old = S.focus; S.focus = new Set(gids); for (const g of new Set([...old, ...S.focus])) byG.get(g)?.forEach(dress); S.dimTo = gids.length ? d : 1; onChange(); }
+  /** A few books stand out as meshes of their own; many of them (a whole subject) only keep their light inside the joint drawing. */
+  function setFocus(gids, d = .5) { const old = S.focus; S.focus = new Set(gids); S.many = gids.length > 12; for (const g of new Set([...old, ...S.focus])) byG.get(g)?.forEach(b => { const on = S.many && S.focus.has(g); if (!!b.lit !== on) { b.lit = on; wake(b); } dress(b); }); S.dimTo = gids.length ? d : 1; onChange(); }
 
   // ---------- rays
   const local = new Map(), box = new THREE.Box3(), hit = new THREE.Vector3(), r2 = new THREE.Ray();

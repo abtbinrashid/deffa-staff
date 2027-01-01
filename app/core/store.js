@@ -8,7 +8,7 @@ import { saleLine } from './wire.js';
 import { AI_A_DAY, aiDay } from './model.js';
 
 const LIVE = ['rows', 'titles', 'archive', 'missing', 'requests', 'arrivals', 'warehouse', 'learn'], OVERLAP = 120000;
-const AUTH = { 'auth/invalid-credential': 'sign-in-failed', 'auth/wrong-password': 'sign-in-failed', 'auth/user-not-found': 'sign-in-failed', 'auth/invalid-login-credentials': 'sign-in-failed', 'auth/user-disabled': 'sign-in-failed', 'auth/email-already-in-use': 'exists', 'auth/invalid-email': 'bad-email', 'auth/missing-email': 'bad-email', 'auth/weak-password': 'weak-password', 'auth/missing-password': 'sign-in-failed', 'auth/password-does-not-meet-requirements': 'weak-password', 'auth/too-many-requests': 'many', 'auth/quota-exceeded': 'many', 'auth/network-request-failed': 'offline', 'auth/admin-restricted-operation': 'sign-up-closed', 'auth/operation-not-allowed': 'sign-up-closed', 'auth/requires-recent-login': 'sign-in-failed' };
+const AUTH = { 'auth/invalid-action-code': 'old-link', 'auth/expired-action-code': 'old-link', 'auth/invalid-credential': 'sign-in-failed', 'auth/wrong-password': 'sign-in-failed', 'auth/user-not-found': 'no-account', 'auth/invalid-login-credentials': 'sign-in-failed', 'auth/user-disabled': 'sign-in-failed', 'auth/email-already-in-use': 'exists', 'auth/invalid-email': 'bad-email', 'auth/missing-email': 'bad-email', 'auth/weak-password': 'weak-password', 'auth/missing-password': 'sign-in-failed', 'auth/password-does-not-meet-requirements': 'weak-password', 'auth/too-many-requests': 'many', 'auth/quota-exceeded': 'many', 'auth/network-request-failed': 'offline', 'auth/admin-restricted-operation': 'sign-up-closed', 'auth/operation-not-allowed': 'sign-up-closed', 'auth/requires-recent-login': 'sign-in-failed' };
 const DENIED = c => c === 'permission-denied' || c === 'unauthenticated';
 const tr = async p => { try { return await p; } catch (e) { if (e instanceof Refused) throw e; if (AUTH[e?.code]) throw new Refused(AUTH[e.code]); if (DENIED(e?.code)) throw new Refused('denied'); if (e?.code === 'unavailable') throw new Refused('offline'); console.warn(e?.code ?? e?.name); throw new Refused('failed'); } };
 const ms = d => { const { at, ...x } = d; return { ...x, at: at?.toMillis?.() ?? 0 }; };
@@ -44,6 +44,8 @@ export function createStore({ config, emulator, name } = {}) {
   const set = (s, me) => { const n = JSON.stringify([s, me]); if (n === set.last) return; set.last = n; state = s; E.meNow = me; tell(); };
   const stop = () => { off.forEach(f => f()); off = []; for (const f of [...doors]) f(); };
 
+  // The copy on this computer keeps its own people and books, but the free Gemini answers from the library's project: a second connection, for questions only.
+  let asker = null; const aiApp = async () => { const r = config.reader; if (!emulator || !r.firebase) return app; return asker ??= (async () => { const x = A.initializeApp(r.firebase, 'ask-' + (name ?? 'here')), C = await import('../vendor/appcheck.js'); globalThis.FIREBASE_APPCHECK_DEBUG_TOKEN = r.pass; C.initializeAppCheck(x, { provider: new C.ReCaptchaV3Provider('local'), isTokenAutoRefreshEnabled: false }); return x; })(); };
   const ready = (async () => {
     A = await import('../vendor/auth.js'); app = A.initializeApp(fb, name);
     if (config.appCheck?.key && !emulator) { const C = await import('../vendor/appcheck.js'); C.initializeAppCheck(app, { provider: config.appCheck.enterprise ? new C.ReCaptchaEnterpriseProvider(config.appCheck.key) : new C.ReCaptchaV3Provider(config.appCheck.key), isTokenAutoRefreshEnabled: true }); }
@@ -86,7 +88,7 @@ export function createStore({ config, emulator, name } = {}) {
       await loadDb(); await u.getIdToken(true); const mail = u.email.toLowerCase(), name = (u.displayName ?? '').trim().slice(0, 60) || mail.split('@')[0].slice(0, 60);
       const come = (role, slot) => { const b = F.writeBatch(db), at = F.serverTimestamp(); b.set(F.doc(db, 'members/' + u.uid), { name, email: mail, role, at }); b.set(F.doc(db, 'asked/' + mail), { uid: u.uid, at }); if (slot) b.update(F.doc(db, 'access/' + slot), { claimed: u.uid }); return b.commit(); };
       const claim = slot => come('owner', slot).then(() => true, e => { if (DENIED(e?.code) || e?.code === 'not-found') return false; throw e; });
-      if (!await claim('owner') && !await claim('owner2')) { await come('waiting').catch(x => { if (!DENIED(x?.code)) throw x; if (user?.uid === u.uid && E.meNow?.role === 'waiting' && !E.meNow.asked) set('waiting', { ...E.meNow, closed: true }); }); }
+      if (!await claim('owner') && !await claim('owner2') && !await claim('owner3')) { await come('waiting').catch(x => { if (!DENIED(x?.code)) throw x; if (user?.uid === u.uid && E.meNow?.role === 'waiting' && !E.meNow.asked) set('waiting', { ...E.meNow, closed: true }); }); }
     })().catch(e => console.warn(e?.code ?? e?.name)).finally(() => { arrive.now = null; });
   }
   async function checkMe() { try { await loadDb(); reads++; const s = await F.getDoc(F.doc(db, 'members/' + user.uid)); known(s.exists() ? s.data() : null, user); } catch (e) { if (DENIED(e?.code)) shut('removed'); } }
@@ -132,7 +134,11 @@ export function createStore({ config, emulator, name } = {}) {
       })()),
       signIn: (email, password) => tr((async () => { await ready; await A.signInWithEmailAndPassword(auth, mail(email), password); })()),
       // the answer is the same whether or not the address has an account
-      reset: email => tr((async () => { await ready; try { await A.sendPasswordResetEmail(auth, mail(email)); } catch (e) { if (e?.code !== 'auth/user-not-found') throw e; } })()),
+      reset: email => tr((async () => { await ready; await A.sendPasswordResetEmail(auth, mail(email)); })()),
+      /** The links in our mails lead back to our own page: confirm an address, or choose a new password. */
+      confirm: code => tr((async () => { await ready; await A.applyActionCode(auth, code); await auth.authStateReady(); if (auth.currentUser) { await auth.currentUser.reload(); if (auth.currentUser.emailVerified && user) await arrive(user); } })()),
+      resetFor: code => tr((async () => { await ready; return A.verifyPasswordResetCode(auth, code); })()),
+      renew: (code, password) => tr((async () => { await ready; await A.confirmPasswordReset(auth, code, password); })()),
       signOut: () => tr((async () => { await ready; await forget(); await A.signOut(auth); })()),
       check: verify.kind, // 'link' or 'code': what the screen asks for
       resend: () => tr(verify.send(A, user)),
@@ -165,7 +171,7 @@ export function createStore({ config, emulator, name } = {}) {
       stop: () => tr((async () => { await loadDb(); await F.runTransaction(db, async t => { const r = F.doc(db, 'usage/' + aiDay()), s = await t.get(r); if (s.exists() && s.data().full) return; t.set(r, { n: s.exists() ? s.data().n : 0, full: true, by: user.uid, at: F.serverTimestamp() }); }); })()),
     },
     /** For screens that read pictures with Firebase AI Logic. */
-    ai: async () => { if (!config.reader) return null; await ready; return { app, mod: await import('../vendor/ai.js') }; },
+    ai: async () => { if (!config.reader) return null; await ready; return { app: await aiApp(), mod: await import('../vendor/ai.js') }; },
     async forgetDevice() { await ready; await forget(); await A.signOut(auth); },
     get reads() { return reads; }, ready,
     async close() { stop(); member?.(); member = null; clearTimeout(E.again); round++; if (db) await F.terminate(db); if (app) await A.deleteApp(app); },

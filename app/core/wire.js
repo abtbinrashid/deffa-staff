@@ -3,7 +3,7 @@
 import { splitKey, rowKey, emptyState } from './model.js';
 
 const F = {
-  titles: ['t', 'a', 'pub', 'isbn', 'code', 'price#', 'note', 'c', 'w#', 'h#', 'pic', 'unclear?', 'pages#', 'est?'],
+  titles: ['t', 'a', 'pub', 'isbn', 'code', 'price#', 'note', 'c', 'w#', 'h#', 'pic', 'unclear?', 'pages#', 'est?', 'tp'],
   archive: ['t', 'n#', 'w#', 'shelf', 'row#', 'after', 'why', 'at#', 'by'],
   missing: ['t', 'n#', 'w#', 'shelf', 'row#', 'after', 'off?', 'at#', 'by'],
   requests: ['t', 'a', 'n#', 'who', 'how', 'note', 'state', 'at#', 'by'],

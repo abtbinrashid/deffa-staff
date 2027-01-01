@@ -4,6 +4,8 @@ import { app, W, h, fill, t, btn, iconBtn, icon, act, title, shelfName, sectionO
 import { face, alt } from './spine.js';
 import { plan, elevation } from './map.js';
 import { plain } from '../core/norm.js';
+import { about } from '../core/topics.js';
+import { openTopic, topicName } from './shop.js';
 import { listen, canHear, say, canSay, hush } from './voice.js';
 
 let q = '', stop = null, asked = false, spoke = '';
@@ -15,10 +17,9 @@ const placeText = (s, r) => W().place(shelfName(s), r);
 const remember = id => pref('recent', [id, ...(pref('recent') || []).filter(x => x !== id)].slice(0, 5));
 
 export function sayPlace(id) {
-  const p = places(id)[0], w = W(); if (!p) return;
-  say(`${title(id)?.t || ''}. ` + w.say(shelfName(p.shelf), p.row, p.from, p.to, sectionOf(p.shelf)));
+  const b = title(id); if (b?.t) say(b.t); // only the name: the place is on the screen
 }
-export function openBook(id, { loud = false } = {}) { remember(id); if (loud) spoke = id; if (loud && pref('speak') !== false) sayPlace(id); app.go((app.has3d() && places(id).some(p => +p.shelf >= 1 && +p.shelf <= 12 || isDisplay(p.shelf)) ? '#/shop/book/' : '#/book/') + encodeURIComponent(id)); }
+export function openBook(id, { loud = false } = {}) { remember(id); if (loud) spoke = id; if (pref('speak') !== false) sayPlace(id); app.go((app.has3d() && places(id).some(p => +p.shelf >= 1 && +p.shelf <= 12 || isDisplay(p.shelf)) ? '#/shop/book/' : '#/book/') + encodeURIComponent(id)); }
 
 export function findScreen(root, id) {
   const w = W(), input = h('input', { type: 'search', id: 'q', value: q, placeholder: w.ask, 'aria-label': w.ask, autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search' });
@@ -49,6 +50,7 @@ export function findScreen(root, id) {
   function heard(all) {
     let best = null; for (const s of all) { const r = app.store.search(digits(s)).filter(x => x.title); if (r.length && (!best || (r[0].score ?? 0) > (best.r[0].score ?? 0))) best = { s, r }; }
     q = input.value = best?.s ?? all[0]; msg.textContent = `${w.heard} ${all[0]}`;
+    const A = app.has3d() ? about(best?.s ?? all[0], app.snap.raw.titles) : { list: [] }; if (A.list.length && !(best?.r[0].score >= .93 && best.r[0].why !== 'author')) { if (pref('speak') !== false) say(w.topic.say(topicName(A), A.list.length)); return openTopic(best?.s ?? all[0]); } // a subject, not a title
     if (!best) { if (pref('speak') !== false) say(w.sayNone(all[0])); return draw(); }
     const [a, b] = best.r, said = ` ${plain(best.s)} `, whole = best.r.filter(x => x.title.t && said.includes(` ${plain(x.title.t)} `)).sort((x, y) => y.title.t.length - x.title.t.length); // the full title was spoken
     if (whole[0] && plain(whole[0].title.t) !== plain(whole[1]?.title.t) && !far(whole[0])) return openBook(whole[0].title.id, { loud: true });
@@ -58,14 +60,15 @@ export function findScreen(root, id) {
   function hit(b, sub) { return h('button', { type: 'button', class: 'hit' + (b.id === id ? ' on' : ''), onclick: () => openBook(b.id) }, h('span', { class: 'hs' }, face(b, 54, { min: 12 })), h('span', { class: 'hx' }, t(alt(b), 'ti'), b.a && t(b.a, 'by')), sub); }
   const at = id => { const p = places(id); return h('span', { class: 'hp' }, p.length ? [h('b', null, W().shelfN(shelfName(p[0].shelf))), h('b', null, W().rowN(p[0].row))] : h('small', null, state(id))); };
   function state(id) { const s = app.snap; return s.missing.some(m => m.t === id) ? w.isMissing : s.raw.stock(id) ? w.st.off(s.raw.stock(id)) : s.archive.some(a => a.t === id) ? w.inArch : w.noPlace; }
+  function topicLine() { const a = app.has3d() ? about(q, app.snap.raw.titles) : { list: [] }; return a.list.length ? h('button', { type: 'button', class: 'atopic wideb', onclick: () => openTopic(q.trim()) }, icon('bulb', 26), h('span', null, h('b', null, w.topic.light(topicName(a))), h('small', null, w.titles(a.list.length)))) : ''; }
   function draw() {
     const r = hits(), typed = !!q.trim(); clear.hidden = !typed; root.firstChild.classList.toggle('typed', typed);
     const rec = (pref('recent') || []).map(title).filter(Boolean);
     const sig = JSON.stringify([q, id, r.slice(0, 30).map(x => [x.title.id, places(x.title.id)[0]]), typed || rec.map(b => [b.id, places(b.id)[0]])]);
     if (sig !== shown) {
       shown = sig;
-      if (typed && !r.length) fill(list, h('div', { class: 'nohit' }, h('h2', null, w.noFound), h('p', null, w.noFoundHow), h('div', { class: 'acts' }, btn(w.reqIt, 'main', () => app.request({ title: q }), 'flag'), btn(w.addIt, 'sec', () => app.add({ title: q }), 'plus'))));
-      else if (typed) fill(list, h('h2', { class: 'lh' }, far(r[0]) ? w.near : w.which), r.slice(0, 30).map(x => hit(x.title, at(x.title.id))));
+      if (typed && !r.length) fill(list, topicLine() || h('div', { class: 'nohit' }, h('h2', null, w.noFound), h('p', null, w.noFoundHow), h('div', { class: 'acts' }, btn(w.reqIt, 'main', () => app.request({ title: q }), 'flag'), btn(w.addIt, 'sec', () => app.add({ title: q }), 'plus'))));
+      else if (typed) fill(list, topicLine(), h('h2', { class: 'lh' }, far(r[0]) ? w.near : w.which), r.slice(0, 30).map(x => hit(x.title, at(x.title.id))));
       else fill(list, rec.length > 0 && [h('h2', { class: 'lh' }, w.recent), rec.map(b => hit(b, at(b.id)))]);
     }
     if (id) answer(); else if (innerWidth >= 900) fill(out, h('div', { class: 'idle' }, plan(app.snap.shelves, null, { label: w.allShelves })));

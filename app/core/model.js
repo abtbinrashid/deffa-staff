@@ -12,12 +12,12 @@ export const LISTS = ['archive', 'missing', 'requests', 'jobs', 'arrivals', 'war
 export const LINE_STATES = ['list', 'ask', 'ok', 'out', 'store', 'done'];
 export const LIMIT = { title: 300, author: 300, pub: 120, note: 500, name: 60, who: 60, how: 80, copies: 999, rowItems: 200, rows: 15, jobItems: 120, stock: 99999, pic: 60 * 1024 };
 /** Questions a day to the free AI, for the whole shop. The database refuses the next one (rules/firestore.rules has the same number). */
-export const AI_A_DAY = 60, aiDay = (now = Date.now()) => new Date(now - 288e5).toISOString().slice(0, 10).replaceAll('-', '');
+export const AI_A_DAY = 300, aiDay = (now = Date.now()) => new Date(now - 288e5).toISOString().slice(0, 10).replaceAll('-', '');
 export const REQUEST_STATES = ['asked', 'ordered', 'arrived', 'told'];
 
 /** .code is one of the few the screens have words for; .why is the exact reason. */
 const CODES = { 'not-allowed': 'denied', 'own-house': 'publisher', 'row-full': 'full', 'too-big': 'full', 'too-many': 'full', gone: 'conflict', busy: 'conflict', 'not-enough': 'conflict', failed: 'unknown',
-  'sign-in-failed': 'password', 'bad-email': 'email', 'weak-password': 'weak', exists: 'exists', many: 'many', offline: 'offline', denied: 'denied', 'sign-up-closed': 'closed', 'bad-code': 'code', quota: 'quota', 'not-verified': 'unverified' };
+  'sign-in-failed': 'password', 'no-account': 'no-account', 'bad-email': 'email', 'weak-password': 'weak', exists: 'exists', many: 'many', offline: 'offline', denied: 'denied', 'sign-up-closed': 'closed', 'bad-code': 'code', quota: 'quota', 'not-verified': 'unverified' };
 export class Refused extends Error { constructor(why, more) { super(why); this.name = 'Refused'; this.why = why; this.code = CODES[why] ?? 'bad'; Object.assign(this, more); } }
 const no = (code, more) => { throw new Refused(code, more); };
 export const newId = (n = 12) => { const a = crypto.getRandomValues(new Uint8Array(n)); return Array.from(a, x => 'abcdefghijklmnopqrstuvwxyz234567'[x & 31]).join(''); };
@@ -204,6 +204,7 @@ export const OPS = {
     if (a.price !== undefined) next.price = price(a.price);
     if (a.pic !== undefined) next.pic = a.pic;
     if (a.unclear !== undefined) next.unclear = !!a.unclear;
+    if (a.tp !== undefined) { if (!/^[a-z0-9,]{0,80}$/.test(a.tp)) no('bad-text'); next.tp = a.tp; }
     if (!a.anyway && (next.t !== old.t || next.pub !== old.pub) && ownHouse({ title: next.t, pub: next.pub })) no('own-house');
     const { t, a: au, code, ...rest } = next;
     D.setTitle(a.id, { t, a: au, code, ...clean(rest) });

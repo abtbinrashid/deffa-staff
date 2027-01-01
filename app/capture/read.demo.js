@@ -13,6 +13,8 @@ const HINTS = [[/سيرة|مذكرات|يوميات/, /سير/], [/رواي|قص
 export async function answer(task, input) {
   if (task === 'readSpines') return JSON.stringify({ pictures: (await read(input.pics, input.hint)).map(v => ({ books: v.map(({ t, a, ...x }) => ({ title: t, author: a, ...x })) })) });
   await new Promise(r => setTimeout(r, 700)); const F = ['title', 'author', 'publisher', 'isbn', 'quantity', 'price', 'pages', 'subject'];
+  if (task === 'librarian') { const add = /أضف|add/i.test(input.q); return JSON.stringify({ say: add ? 'البطاقة جاهزة.' : 'هذه أقرب الكتب.', action: add ? 'add' : 'light', books: add ? [] : [0, 1, 2], title: '', author: '', copies: 0, shelf: 'none', row: 0, page: 'none' }); }
+  if (task === 'findSubjects') return JSON.stringify({ ids: ['novel'] });
   if (task === 'readList') return JSON.stringify({ rows: LIST.map(v => Object.fromEntries(v.map((x, i) => [F[i], x]))), end: true });
   return JSON.stringify({ books: input.titles.map((x, i) => { const w = `${x.sub ?? ''} ${x.t}`, h = HINTS.find(([a, s]) => a.test(w) && input.sections.some(q => s.test(q.name))), s = h ? input.sections.find(q => h[1].test(q.name)) : input.sections[i % input.sections.length]; return { i, section: s.id, sure: !!h, why: h ? 'من العنوان والموضوع' : 'العنوان لا يكفي' }; }) });
 }

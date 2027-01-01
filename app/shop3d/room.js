@@ -1,7 +1,7 @@
 // The room itself is a set of finished pictures with depth, made once in Blender. Any device only shows them; the books are drawn on top.
 import * as THREE from './three.js';
 import { POINTS } from './data.js';
-export const TABLES = [21, 22, 23, 24, 31, 32, 33, 34, 41];
+export const TABLES = [21, 22, 23, 24, 31, 32, 33, 34, 41, 42];
 export const RING = [1, 2, 3, 4, 5, 6, 12, 11, 10, 9, 8, 7]; // going left all the way round the shop
 export function createRoom({ renderer, scene, cam, onLoad, onMiss = () => {} }) {
   const max = renderer.capabilities.maxTextureSize, have = new Map(); let pts = null, name = null, hold = null;
@@ -27,7 +27,7 @@ export function createRoom({ renderer, scene, cam, onLoad, onMiss = () => {} }) 
     if (!p.pano) { const c = new THREE.PerspectiveCamera(p.fov, p.w / p.h, .05, 40); c.position.set(...p.pos); c.lookAt(...p.target); c.updateMatrixWorld(); u.P.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); }
     const max_ = phone ? 5 : 12; if (have.size > max_) (async () => { const all = (await Promise.all(have.values())).filter(x => x && x.n !== name && x.n !== 'middle').sort((a, b) => a.used - b.used); for (const x of all.slice(0, have.size - max_)) { x.col.dispose(); x.dep.dispose(); have.delete(x.n); } })();
   }
-  const phone = matchMedia('(pointer:coarse), (max-width:760px)').matches, onTable = n => n === 41 ? 'st' : n > 30 ? 'tB' + (n - 31) : n > 20 ? 'tA' + (n - 21) : 's' + n, picOf = v => v === 'shop' ? 'middle' : onTable(+v.slice(5)); let asked = null;
+  const phone = matchMedia('(pointer:coarse), (max-width:760px)').matches, onTable = n => n === 42 ? 'ctr' : n === 41 ? 'st' : n > 30 ? 'tB' + (n - 31) : n > 20 ? 'tA' + (n - 21) : 's' + n, picOf = v => v === 'shop' ? 'middle' : onTable(+v.slice(5)); let asked = null;
   /** The other bookcases, two at a time, while nobody waits for them. */
   async function warm() { const l = [10, 12, 1, 2, 3, ...RING, ...TABLES].map(k => picOf('shelf' + k)).filter((n, i, a) => pts?.[n] && a.indexOf(n) === i); await Promise.all([0, 1].map(async () => { while (l.length) { const n = l.shift(); await Promise.all([bytes(new URL(`room/${n}.jpg`, import.meta.url).href), bytes(new URL(`room/${n}_d.webp`, import.meta.url).href)]).catch(() => {}); } })); }
   return { object: bg, ring: RING, warm, preload: v => { const n = picOf(v); return pts?.[n] && load(n); },
