@@ -19,10 +19,10 @@ export function createRoom({ renderer, scene, cam, onLoad, onMiss = () => {} }) 
       float m = deep(q); vec4 s = vp * vec4(eye + d * (m + .014), 1.); gl_FragDepth = clamp(s.z / s.w * .5 + .5, 0., 1.);
       vec3 a = textureLod(col, q, 0.).rgb;
       if (mapK > .001) { vec3 o = eye + d * m; vec2 g = dayAt(q); vec3 l = min(pow(a, vec3(2.2)), .995), k = vec3(mix(1., lampK, mapK)) + g.x * skyC;
-        if (g.y > 0. && sunC.r > .01) { vec3 n = normalize(cross(side(o, vec2(px.x, 0.)), side(o, vec2(0., px.y)))); vec3 v = abs(n), w = step(.86, v); if (w.x + w.y + w.z > .5) n = sign(n) * w; k += g.y * sunC * beam(o, dot(n, d) > 0. ? -n : n); } // flat things are exactly flat
+        if (g.y > 0. && sunC.r > .01) { vec3 n = normalize(cross(side(o, vec2(px.x, 0.)), side(o, vec2(0., px.y)))); vec3 v = abs(n), w = step(.72, v); if (w.x + w.y + w.z > .5) n = sign(n) * w; k += g.y * sunC * beam(o, dot(n, d) > 0. ? -n : n); } // flat things are exactly flat
         l = 1. - pow(1. - l, k);
 float t = (-9.25 - eye.x) / d.x; vec3 h = eye + d * t;
-        if (t > 0. && h.z > -.85 && h.z < 3.02 && h.y > 0. && h.y < 2.4) { float n = 0.; for (int i = 0; i < 9; i++) { vec2 e = vec2(float(i - i / 3 * 3) - 1., float(i / 3) - 1.) * .00032 * (1. + 2. * flat_); float z = deep(q + e); n += step(z, .05) + step(.05, z) * step(eye.x + d.x * z, -9.34); } // glass: through it one sees the sky and a bright street, out of focus
+        if (t > 0. && d.x < 0. && h.z > -.85 && h.z < 3.02 && h.y > 0. && h.y < 2.4) { float n = 0.; for (int i = 0; i < 9; i++) { vec2 e = vec2(float(i - i / 3 * 3) - 1., float(i / 3) - 1.) * .00032 * (1. + 2. * flat_); float z = deep(q + e); n += step(z, .05) + step(.05, z) * step(eye.x + d.x * z, -9.34); } // glass: through it one sees the sky and a bright street, out of focus
           n = n / 9.; n = max(smoothstep(.2, .75, n), step(.05, n) * step(dot(a, vec3(1.)), .16)); l = mix(l, 1. - exp(-seenC * mix(vec3(.34, .31, .28), vec3(1.15), smoothstep(-.12, .12, d.y)) * (.9 + .3 * d.y)), n * mapK); }
         a = pow(l, vec3(.4545)); }
       gl_FragColor = vec4(mix(a, vec3(.12, .1, .09), out_ * .94) * dim, 1.); }` }));

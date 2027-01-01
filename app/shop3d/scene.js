@@ -10,7 +10,7 @@ export { RING };
 export const STORE = 12;
 const LOOK = .035;
 
-export function createScene({ canvas, over, picture, pack, onCase, onBook, onAdd, onStore, onShown }) {
+export function createScene({ canvas, over, picture, pack, onCase, onBook, onAdd, onStore, onShown, warm = true }) {
   const places = structuredClone(PLACES), calm = matchMedia('(prefers-reduced-motion: reduce)'), ids = Object.keys(places).map(Number);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); renderer.toneMapping = THREE.ACESFilmicToneMapping;
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(46, 1, .05, 40), V = (x, y, z) => new THREE.Vector3(x, y, z), P3 = V(0, 0, 0); scene.background = new THREE.Color('#d9d0c1');
@@ -24,7 +24,7 @@ export function createScene({ canvas, over, picture, pack, onCase, onBook, onAdd
       if (!p.bend && !p.display) { add(p.id, p.x0 + .003, p.x1 - .003, .1, p.door[1], -.03, 0, wood); for (const x of [p.x0 - .02, p.x1]) add(p.id, x, x + .02, .1, 2.55, -.31, .002, wood); } }
     boards = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), M.length); M.forEach((m, i) => { boards.setMatrixAt(i, m); boards.setColorAt(i, C[i]); }); boards.frustumCulled = false; scene.add(boards);
   }
-  let opening = false; const first = () => { if (opening) return; opening = true; B.fill().catch(() => {}).then(() => { invalidate(); requestAnimationFrame(() => { shown = true; onShown(); room.warm(); }); }); };
+  let opening = false; const first = () => { if (opening) return; opening = true; B.fill().catch(() => {}).then(() => { invalidate(); requestAnimationFrame(() => { shown = true; onShown(); if (warm) room.warm(); }); }); };
   const room = createRoom({ renderer, scene, cam, onLoad() { if (boards) boards.visible = false; invalidate(); requestAnimationFrame(first); }, onMiss() { drawBoards(); invalidate(); first(); } });
 
   // ---------- daylight: the real hour in Riyadh, or another hour somebody wants to see
