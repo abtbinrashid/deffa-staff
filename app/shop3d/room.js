@@ -15,7 +15,8 @@ export function createRoom({ renderer, scene, cam, onLoad, onMiss = () => {} }) 
       vec3 k = texture2D(dep, q).rgb; float m = (k.r * 65280. + k.g * 255.) / 2048.; vec4 s = vp * vec4(eye + d * (m + .014), 1.); gl_FragDepth = clamp(s.z / s.w * .5 + .5, 0., 1.);
       vec3 a = textureLod(col, q, 0.).rgb; gl_FragColor = vec4(mix(a, vec3(.12, .1, .09), out_ * .94) * dim, 1.); }` }));
   bg.frustumCulled = false; bg.renderOrder = -10; bg.visible = false; scene.add(bg);
-  const tex = async (url, near) => { const b = await fetch(url).then(r => { if (!r.ok) throw new Error(url); return r.blob(); }), i = await createImageBitmap(b, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), k = Math.min(1, max / Math.max(i.width, i.height));
+  const raw = new Map(), bytes = u => { if (!raw.has(u)) raw.set(u, fetch(u).then(r => { if (!r.ok) throw new Error(u); return r.blob(); }).catch(e => { raw.delete(u); throw e; })); return raw.get(u); }; // kept small, as they came
+  const tex = async (url, near) => { const b = await bytes(String(url)), i = await createImageBitmap(b, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), k = Math.min(1, max / Math.max(i.width, i.height));
     const t = new THREE.Texture(k < 1 ? await createImageBitmap(i, { resizeWidth: i.width * k | 0, resizeHeight: i.height * k | 0, resizeQuality: near ? 'pixelated' : 'high' }) : i); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = false; t.minFilter = t.magFilter = near ? THREE.NearestFilter : THREE.LinearFilter; t.needsUpdate = true; return t; };
   const load = n => { if (!have.has(n)) have.set(n, Promise.all([tex(new URL(`room/${n}.jpg`, import.meta.url)), tex(new URL(`room/${n}_d.webp`, import.meta.url), true)]).then(([col, dep]) => ({ n, col, dep, used: 0 }), () => { have.delete(n); return null; })); return have.get(n); };
   // the last picture stays on screen until the next one is ready, then melts away
@@ -24,10 +25,12 @@ export function createRoom({ renderer, scene, cam, onLoad, onMiss = () => {} }) 
   function show(o) {
     name = o.n; o.used = performance.now(); const p = pts[name]; u.col.value = o.col; u.dep.value = o.dep; u.flat_.value = p.pano ? 0 : 1; bg.visible = true;
     if (!p.pano) { const c = new THREE.PerspectiveCamera(p.fov, p.w / p.h, .05, 40); c.position.set(...p.pos); c.lookAt(...p.target); c.updateMatrixWorld(); u.P.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); }
-    const max_ = phone ? 4 : 8; if (have.size > max_) (async () => { const all = (await Promise.all(have.values())).filter(x => x && x.n !== name && x.n !== 'middle').sort((a, b) => a.used - b.used); for (const x of all.slice(0, have.size - max_)) { x.col.dispose(); x.dep.dispose(); have.delete(x.n); } })();
+    const max_ = phone ? 5 : 12; if (have.size > max_) (async () => { const all = (await Promise.all(have.values())).filter(x => x && x.n !== name && x.n !== 'middle').sort((a, b) => a.used - b.used); for (const x of all.slice(0, have.size - max_)) { x.col.dispose(); x.dep.dispose(); have.delete(x.n); } })();
   }
   const phone = matchMedia('(pointer:coarse), (max-width:760px)').matches, onTable = n => n === 41 ? 'st' : n > 30 ? 'tB' + (n - 31) : n > 20 ? 'tA' + (n - 21) : 's' + n, picOf = v => v === 'shop' ? 'middle' : onTable(+v.slice(5)); let asked = null;
-  return { object: bg, ring: RING, preload: v => { const n = picOf(v); return pts?.[n] && load(n); },
+  /** The other bookcases, two at a time, while nobody waits for them. */
+  async function warm() { const l = [10, 12, 1, 2, 3, ...RING, ...TABLES].map(k => picOf('shelf' + k)).filter((n, i, a) => pts?.[n] && a.indexOf(n) === i); await Promise.all([0, 1].map(async () => { while (l.length) { const n = l.shift(); await Promise.all([bytes(new URL(`room/${n}.jpg`, import.meta.url).href), bytes(new URL(`room/${n}_d.webp`, import.meta.url).href)]).catch(() => {}); } })); }
+  return { object: bg, ring: RING, warm, preload: v => { const n = picOf(v); return pts?.[n] && load(n); },
     start() { pts = POINTS; const s = {}; for (const v of ['shop', ...[...RING, ...TABLES].map(k => 'shelf' + k)]) { const p = pts[picOf(v)]; if (p) s[v] = { p: p.pos }; } return s; },
     onStand(v) { const n = picOf(v); if (!pts?.[n]) return; asked = n; if (n === name) { hold && melt(); return; } keep(); load(n).then(o => { if (asked !== n) return; if (o) show(o); else { name = null; bg.visible = false; } melt(); o ? onLoad() : onMiss(); const k = RING.indexOf(+n.slice(1)); if (n[0] === 's' && k >= 0) setTimeout(() => { if (asked === n) for (const d of [1, -1]) { const m = 's' + RING[(k + d + RING.length) % RING.length]; if (pts[m]) load(m); } }, 500); }); },
     onCamera(c) { u.eye.value.copy(c.position); u.vp.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); u.inv.value.copy(u.vp.value).invert(); }, onDim(k) { u.dim.value = k; } };

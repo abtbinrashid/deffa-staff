@@ -51,7 +51,7 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
-export function createBooks({ places, renderer, gain = 1, onChange = () => {}, picture: address = async () => null }) {
+export function createBooks({ places, renderer, gain = 1, onChange = () => {}, picture: address = async () => null, pack = null }) {
   const calm = matchMedia('(prefers-reduced-motion: reduce)'), cases = Object.values(places), group = new THREE.Group();
   const TL = new THREE.TextureLoader(), aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy()), small = matchMedia('(pointer:coarse), (max-width:760px)').matches;
   const tune = t => { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = aniso; t.needsUpdate = true; return t; };
@@ -122,7 +122,7 @@ export function createBooks({ places, renderer, gain = 1, onChange = () => {}, p
   function drop(b) { b.mesh?.removeFromParent(); b.sharp?.t.dispose(); awake.delete(b); b.sharp = null; b.dead = true; }
 
   // ---------- books added on the page: their spines share one sheet for each bookcase, painted when the bookcase is first seen
-  const CELL = 320, WIDE = 2048;
+  const CELL = small ? 400 : 640, WIDE = small ? 2048 : 4096; // large enough to read from close by, so no picture is ever swapped for a better one
   function setState(state) {
     S.state = state; const home = new Map(); for (const b in state.current) for (const r in state.current[b]) for (const g of state.current[b][r]) home.set(g, +b);
     const want = new Map(), dirty = new Set(), alive = new Set(); for (const g of state.groups) if (g.added) {
@@ -137,27 +137,29 @@ export function createBooks({ places, renderer, gain = 1, onChange = () => {}, p
     for (const c of dirty) sheet(c);
   }
   function sheet(c) { // lay the spines of one bookcase out, books of one height, in lines
-    const list = books.filter(b => b.added && b.sheet === c), s = sheets.get(c) ?? sheets.set(c, { m: mat(white, dim, undefined, 0), of: new Set([c]), level: 0 }).get(c); let x = 0, y = 0;
-    for (const b of list) { b.cw = clamp(Math.round(b.w / b.h * CELL), 8, 300); if (x + b.cw + 4 > WIDE) { x = 0; y += CELL + 4; } b.cx = x + 2; b.cy = y + 2; x += b.cw + 4; }
+    const list = books.filter(b => b.added && b.sheet === c), s = sheets.get(c) ?? sheets.set(c, { m: mat(white, dim, undefined, 0), of: new Set([c]), level: 0 }).get(c); let x = 0, y = 0; const cells = new Map();
+    for (const b of list) { b.cw = clamp(Math.round(b.w / b.h * CELL), 8, 600); const k = [b.img ?? [b.t, b.a, b.c], b.cw].join('|'), o = cells.get(k); if (o) { b.cx = o.cx; b.cy = o.cy; continue; } cells.set(k, b); if (x + b.cw + 4 > WIDE) { x = 0; y += CELL + 4; } b.cx = x + 2; b.cy = y + 2; x += b.cw + 4; } s.cells = [...cells.values()]; // copies share one picture
     s.h = y + CELL + 4; s.list = list; s.tex?.dispose(); s.tex = null; s.level = 0; s.m.uniforms.uOn.value = 0; s.job = (s.job ?? 0) + 1; s.was = null;
     for (const b of list) { b.uv = ['s', b.cx / WIDE, b.cy / s.h, (b.cx + b.cw) / WIDE, (b.cy + CELL) / s.h]; b.glow = glows.get(b.sheet + '-' + whereRow(b)) ?? glow; b.mesh?.removeFromParent(); b.mesh = null; b.geo = null; if (b.sharp) { b.sharp.t.dispose(); b.sharp = null; } }
-    batch(s.m, list);
+    batch(s.m, list); if (open) paint(s);
   }
   const whereRow = b => { for (const r in S.state.current[b.sheet] ?? {}) if (S.state.current[b.sheet][r].includes(b.g)) return r; };
-  const pics = new Map(), picture = u => { if (!pics.has(u)) { pics.set(u, address(u).then(a => { if (!a) return null; const i = new Image(); i.src = a; return i.decode().then(() => i); }).catch(() => null)); if (pics.size > 400) pics.delete(pics.keys().next().value); } return pics.get(u); };
+  const sheetImgs = (pack?.files ?? []).map(u => { const i = new Image(); i.src = u; return i; }), packed = Promise.all(sheetImgs.map(i => i.decode())).then(() => true, () => false); let usePack = false;
+  const pics = new Map(), picture = u => { const c = usePack && pack.at[u]; if (c) return { i: sheetImgs[c[0]], r: c.slice(1) }; if (!pics.has(u)) pics.set(u, address(u).then(a => { if (!a) return null; const i = new Image(); i.src = a; return i.decode().then(() => ({ i })); }).catch(() => null)); return pics.get(u); };
   function typeset(x, b, X, Y, w, h) { // a spine nobody photographed: its title in type on its own colour
     x.save(); x.beginPath(); x.rect(X, Y, w, h); x.clip(); x.fillStyle = b.c; x.fillRect(X, Y, w, h); const c = new THREE.Color(b.c), dark = .3 * c.r + .59 * c.g + .11 * c.b < .22, ink = dark ? '#f1e8d6' : '#2a211b'; x.fillStyle = ink; x.globalAlpha = .5; for (const f of [.045, .06, .94, .955]) x.fillRect(X, Y + h * f, w, Math.max(1, h * .003)); x.globalAlpha = 1;
     x.translate(X + w / 2, Y + h / 2); x.rotate(-Math.PI / 2); x.direction = 'rtl'; x.textAlign = 'center'; x.textBaseline = 'middle'; const write = (t, at, room, big, bold) => { if (!t) return; let s = big; const f = () => { x.font = `${bold} ${s}px "D Head","Noto Kufi Arabic","Noto Sans Arabic",sans-serif`; }; f(); s = Math.max(4, Math.min(s, s * room / x.measureText(t).width)); f(); x.fillText(t, at, 0, room); };
     write(b.t.split(':')[0], b.a ? h * .1 : 0, h * (b.a ? .56 : .8), Math.min(w * .52, h * .075), 700); write(b.a, -h * .32, h * .22, Math.min(w * .34, h * .042), 700); x.restore();
   }
-  async function paint(s, level) { // level .4 from far away, 1 from near by
-    s.level = level; const job = ++s.job, h = Math.ceil(s.h * level), k = Math.min(level, 4096 / s.h), cv = document.createElement('canvas'); cv.width = WIDE * k; cv.height = Math.min(h, 4096); const x = cv.getContext('2d'); x.scale(k, k);
-    for (const b of s.list) { x.fillStyle = b.c; x.fillRect(b.cx - 2, b.cy - 2, b.cw + 4, CELL + 4); typeset(x, b, b.cx - 1, b.cy - 1, b.cw + 2, CELL + 2); }
-    const t = tune(new THREE.CanvasTexture(cv)), old = s.tex, ready = () => { s.tex = t; s.m.uniforms.map.value = t; s.m.uniforms.uOn.value = 1; old?.dispose(); onChange(); };
-    const todo = s.list.filter(b => b.img && (level === 1 || pics.has(b.img))); /* from far away the painted spine does; a picture is fetched when its bookcase is looked at */ if (!old) ready(); let n = 0;
-    await Promise.all(Array.from({ length: 6 }, async () => { while (n < todo.length) { const b = todo[n++], i = await picture(b.img); if (s.job !== job) return; if (i) x.drawImage(i, b.cx - 1, b.cy - 1, b.cw + 2, CELL + 2); } }));
-    if (s.job !== job) return t === s.tex || t.dispose(); t.needsUpdate = true; ready();
+  let open = false;
+  async function paint(s) { // one bookcase, every spine at its full size, shown only when all of it is there
+    const job = ++s.job, ask = s.cells.map(b => b.img ? picture(b.img) : null), got = ask.some(p => p?.then) ? await Promise.all(ask) : ask; if (s.job !== job) return;
+    const k = Math.min(1, 4096 / s.h), cv = document.createElement('canvas'); cv.width = WIDE * k; cv.height = Math.min(s.h, 4096); const x = cv.getContext('2d'); x.scale(k, k); x.imageSmoothingQuality = 'high';
+    s.cells.forEach((b, n) => { x.fillStyle = b.c; x.fillRect(b.cx - 2, b.cy - 2, b.cw + 4, CELL + 4); const p = got[n], to = [b.cx - 1, b.cy - 1, b.cw + 2, CELL + 2]; if (!p) typeset(x, b, ...to); else if (p.r) x.drawImage(p.i, ...p.r, ...to); else x.drawImage(p.i, ...to); });
+    const t = tune(new THREE.CanvasTexture(cv)), old = s.tex; renderer.initTexture(t); s.tex = t; s.m.uniforms.map.value = t; s.m.uniforms.uOn.value = 1; old?.dispose(); onChange();
   }
+  /** Everything at once, before the shop is shown: the colours, the sizes, every spine. */
+  async function fill() { usePack = await packed; open = true; await Promise.all([...sheets.values()].filter(s => s.list?.length).map(paint)); }
 
   // ---------- where every copy rests
   function layout(rows) {
@@ -240,16 +242,8 @@ export function createBooks({ places, renderer, gain = 1, onChange = () => {}, p
     if (p.display) return Object.keys(p.rows).map(r => ({ kind: 'row', b, r: +r, n: n(r), x: p.seg[r].at(-1)[0] + .07, y: p.rows[r] + .06, z: p.dz[r] }));
     return [...Object.keys(p.rows).map(r => ({ kind: 'row', b, r: +r, n: n(r), x, y: p.rows[r] + .125, z: .01 })), { kind: 'store', b, r: STORE, n: n(STORE), x, y: .3, z: .02, tx: p.mid }];
   }
-  // ---------- pictures come when their bookcase is first seen, sharp ones when the reader is close
-  const sharpOn = new Set(); let loading = 0;
-  function look(cam, W, H, moving) {
-    const px = H / (2 * Math.tan(cam.fov * Math.PI / 360)), seen = new Map(); for (const p of cases) { P3.set(p.mid, 1.3, 0).applyMatrix4(p.M); const dx = cam.position.x - P3.x, dz = cam.position.z - P3.z, out = dx * p.faces[0] + dz * p.faces[1]; if (out < .1) continue; let on = false; for (const x of [p.x0, p.mid, p.x1]) for (const y of [.4, 1.3, 2.2]) { P3.set(x, y, 0).applyMatrix4(p.M).project(cam); if (P3.z < 1 && Math.abs(P3.x) < 1.05 && Math.abs(P3.y) < 1.05) on = true; } if (on) seen.set(p.id, px / Math.hypot(dx, dz)); }
-    for (const [c, s] of sheets) { if (!seen.has(c) || !s.list.length) continue; const want = seen.get(c) * .21 * renderer.getPixelRatio() > 130 ? 1 : .4; s.used = performance.now(); if (want > s.level && !(moving && s.level)) { paint(s, want); if (want === 1) [...sheets.values()].filter(o => o.level === 1 && o !== s).sort((a, b) => b.used - a.used).slice(2).forEach(o => paint(o, .4)); } }
-    if (moving) return; const near = []; for (const b of books) { const f = S.sel === b.g, d = seen.get(b.at); if (!d || b.gone || b.free || (!f && d * renderer.getPixelRatio() < 2000) || !b.img || b.noSharp) continue; P3.set(b.pos.x, b.pos.y + b.h / 2, b.pos.z).applyMatrix4(matAt(b.at, b.pos.x, mA)).project(cam); const r = Math.hypot(P3.x, P3.y); if (f || r < 1.1) near.push([f ? -1 : r, b]); }
-    near.sort((a, b) => a[0] - b[0]); const now = performance.now(); for (const [, b] of near.slice(0, 30)) { b.seen = now; if (b.sharp || b.asked || loading > 5) continue; b.asked = true; loading++; address(b.img).then(u => u ? loadTex(u) : Promise.reject()).then(t => { if (b.dead) return t.dispose(); const r = b.uv.slice(1); b.sharp = { t, hi: mat(t, dimNone, r), lo: mat(t, dim, r) }; sharpOn.add(b); dress(b); }).catch(() => { b.noSharp = true; }).finally(() => { loading--; b.asked = false; onChange(); }); }
-    const have = [...sharpOn].filter(b => b.sharp || (sharpOn.delete(b), false)); if (have.length > 48) have.sort((a, b) => a.seen - b.seen).slice(0, have.length - 40).forEach(b => { b.sharp.t.dispose(); b.sharp.hi.dispose(); b.sharp.lo.dispose(); b.sharp = null; sharpOn.delete(b); dress(b); });
-  }
+  const look = () => {}; // nothing is left to fetch while somebody looks around
 
-  return { group, S, dim, places, cases, widths, setState, layout, show, put, send, step, busy, nowRows, extent, setHover, setFocus, setOnly, dress, get hover() { return hover; }, pick, onFront, caseAt, spot, spots, look, matAt, toWorld, isStore, rowY, cap, wake, bookOf: g => byG.get(g) ?? [], has: g => byG.has(g), get all() { return books; }, D, BOOK_Z,
+  return { group, S, dim, places, cases, widths, setState, layout, show, put, send, step, busy, nowRows, extent, setHover, setFocus, setOnly, dress, fill, get hover() { return hover; }, pick, onFront, caseAt, spot, spots, look, matAt, toWorld, isStore, rowY, cap, wake, bookOf: g => byG.get(g) ?? [], has: g => byG.has(g), get all() { return books; }, D, BOOK_Z,
     info: () => ({ books: books.length, batches: batches.size, awake: awake.size, sheets: [...sheets].map(([c, s]) => [c, s.level, s.list.length]) }) };
 }

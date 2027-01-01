@@ -1,7 +1,7 @@
 // The shop itself: whole from the middle, or one bookcase straight from the front. Everything else in the app leads here.
 // The picture is made once and kept while other screens are open; the books always come from the store's latest list.
 import { app, W, h, fill, t, btn, iconBtn, icon, act, title, toast } from './dom.js';
-import { alt, cloth, size } from './spine.js';
+import { alt, cloth, face, size } from './spine.js';
 import { bookSheet, shelfBooks } from './shelves.js';
 import { places, openBook, sayPlace, hearNow } from './find.js';
 import { canSay } from './voice.js';
@@ -41,8 +41,11 @@ function build() {
 }
 const wide = matchMedia('(min-width:900px)'); // the same width as the style sheet
 const toBook = (id, tid) => { const to = `#/shop/book/${encodeURIComponent(tid)}/${id}`; if (location.hash === to) V.scene?.select(id, script(id)); else app[V.item === null ? 'go' : 'swap'](to); };
+/** The two books it will really stand between, on its new shelf: right, left. */
+const between = m => { const v = (app.snap.rows[`${m.to.shelf}-${m.to.row}`] || []).filter(x => x.id !== m.id), i = m.to.afterItem === null ? 0 : v.findIndex(x => x.id === m.to.afterItem) + 1; return [v[i - 1] ?? null, v[i] ?? null]; };
+const spines = m => { const w = W(), [r, l] = between(m), one = (i, c, none) => h('figure', { class: c }, i ? face(title(i.t), 92, { min: 15 }) : '', h('figcaption', null, i ? t(alt(title(i.t))) : none)); return h('div', { class: 'nb3' }, one(r, 'r', w.atStart), one({ t: m.t }, 'nbme', ''), one(l, 'l', w.atEnd)); };
 /** What the drawing acts out for a book that has to move. */
-const script = id => { const m = moveOf(id), s = x => { const q = x.length > 24 ? x.slice(0, 23) + '…' : x; return q; }; return m && { b: +m.to.shelf, row: toBoard(m.to.row), after: m.to.afterItem ?? null, room: (m.room || []).map(r => ({ from: toBoard(r.from), to: toBoard(r.to), ids: r.ids })), say: W().side.between(s(m.after || ''), s(m.before || '')) }; };
+const script = id => { const m = moveOf(id), s = x => { const q = x.length > 24 ? x.slice(0, 23) + '…' : x; return q; }; return m && { b: +m.to.shelf, row: toBoard(m.to.row), after: m.to.afterItem ?? null, room: (m.room || []).map(r => ({ from: toBoard(r.from), to: toBoard(r.to), ids: r.ids })), say: W().side.between(...between(m).map(i => s(i ? alt(title(i.t)) : ''))) }; };
 /** From bookcase to bookcase without filling the way back with every step. */
 const go = k => app[V.at ? 'swap' : 'go']('#/shop/' + k);
 function menu(on) {
@@ -50,13 +53,13 @@ function menu(on) {
   fill(V.cases, Object.values(PLACES).filter(p => !p.side).map(p => p.id).map(k => { const s = shelfOf(k), n = app.snap.shelves.reduce((m, q) => m + (+q.id === k || PLACES[q.id]?.display === k ? shelfBooks(q) : 0), 0); return h('button', { type: 'button', role: 'menuitem', 'aria-current': String(k === V.at || !!V.at && PLACES[V.at]?.display === k), onclick: () => { menu(false); go(k); } }, h('b', null, k > 20 ? '◆' : s?.label ?? k), h('span', null, whole(k)), h('small', null, n ? w.books(n) : w.empty)); }));
   V.cases.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
 }
-const fit = () => { if (!V?.scene || !V.el.isConnected) return; const phone = V.el.clientWidth < 760, card = V.card.hidden || wide.matches ? 0 : V.card.offsetHeight; V.scene.resize({ t: V.tools.offsetHeight + 16, b: phone ? card ? card + 8 : V.at ? 66 : 8 : V.at ? 14 : 8 }); };
+const fit = () => { if (!V?.scene || !V.el.isConnected) return; const phone = !wide.matches, card = V.card.hidden || wide.matches ? 0 : V.card.offsetHeight; V.scene.resize({ t: V.tools.offsetHeight + 16, b: phone ? card ? card + 8 : V.at ? 66 : 8 : V.at ? 14 : 8 }); };
 
 const tOf = id => { for (const k in app.snap.rows) { const i = app.snap.rows[k].find(x => x.id === id); if (i) return i.t; } return ''; };
 const find = id => { for (const k in app.snap.rows) { const v = app.snap.rows[k], i = v.findIndex(x => x.id === id); if (i >= 0) { const c = k.lastIndexOf('-'); return { item: v[i], s: k.slice(0, c), r: +k.slice(c + 1), from: v.slice(0, i).reduce((n, x) => n + x.n, 0) + 1 }; } } return null; };
 const open3d = () => V.scene ? Promise.resolve() : making ??= (async () => {
   const v = V, [{ createScene, RING }] = await Promise.all([import('../shop3d/scene.js'), document.fonts.load('700 20px "D Head"', 'ضفة').catch(() => {}), document.fonts.load('700 20px "D Latin"', 'deffa').catch(() => {})]); v.ring = RING;
-  v.scene = createScene({ canvas: v.canvas, over: v.over, picture: id => app.store.pic(id), onCase: k => go(k), onStore: b => app.go(`#/shelf/${b}/12`), onShown: () => v.cover.classList.add('off'),
+  v.scene = createScene({ canvas: v.canvas, over: v.over, picture: id => app.store.pic(id), pack: app.store.spines, onCase: k => go(k), onStore: b => app.go(`#/shelf/${b}/12`), onShown: () => v.cover.classList.add('off'),
     onBook: (id, b) => id === null ? go(b) : app[v.item === null ? 'go' : 'swap'](`#/shop/book/${encodeURIComponent(tOf(id))}/${id}`),
     onAdd: (b, r) => shelfOf(b) ? app.add({ shelf: String(b), row: toRow(r) }) : toast(W().err.unknown, { bad: 1 }) }); // the same add as everywhere, bookcase and shelf already known
 })().finally(() => { making = null; });
@@ -88,7 +91,7 @@ function card() {
   const lost = app.snap.missing.find(m => m.id === f.item.id), sig = JSON.stringify([app.lang, f, b, lost?.id, name(f.s), mv && [mv.to, mv.after, mv.room]]); if (sig === V.cardSig) return; V.cardSig = sig; const id = f.item.id;
   fill(V.card, h('div', { class: 'in3' }, iconBtn(w.close, 'x', () => go(V.at), 'x3'), h('h2', null, t(alt(b))), b.a && h('p', { class: 'sub' }, t(b.a)),
     h('p', { class: 'at3' }, h('b', null, name(f.s), +f.s < 21 && `، ${w.shelfN(f.s)}`), h('span', null, w.rowN(f.r) + (f.r === 12 ? '' : ` · ${w.s3.nth(f.from, f.from + f.item.n - 1)}`)), h('span', null, w.copies(f.item.n)), lost && h('span', { class: 'am' }, w.isMissing)),
-    mv ? [h('p', { class: 'way3' }, V.side.way(mv), h('small', null, w.work.after(mv.after || ''))), (mv.room || []).map(x => h('p', { class: 'room' }, w.work.room(x.n, x.from, x.to))), h('div', { class: 'acts' }, btn(w.work.did, 'main', e => done(mv, e.currentTarget), 'check'), btn(w.side.again, 'sec', () => toBook(id, b.id)), app.snap.moves.length > 1 && btn(w.side.next, 'sec', () => { const n = nextMove(id); toBook(n.id, n.t); }), btn(w.s3.more, 'sec', () => { const n = find(id); if (n) bookSheet(n.item, n.s, n.r); }))] :
+    mv ? [h('p', { class: 'way3' }, V.side.way(mv)), spines(mv), (mv.room || []).map(x => h('p', { class: 'room' }, w.work.room(x.n, x.from, x.to))), h('div', { class: 'acts' }, btn(w.work.did, 'main', e => done(mv, e.currentTarget), 'check'), btn(w.side.again, 'sec', () => toBook(id, b.id)), app.snap.moves.length > 1 && btn(w.side.next, 'sec', () => { const n = nextMove(id); toBook(n.id, n.t); }), btn(w.s3.more, 'sec', () => { const n = find(id); if (n) bookSheet(n.item, n.s, n.r); }))] :
     h('div', { class: 'acts' }, btn(w.took, 'main', e => act(() => app.store.sell(b.id, 1, { itemId: id }), w.tookDone(alt(b)), e.currentTarget)), lost ? btn(w.work.foundIt, 'sec', e => act(() => app.store.found(lost.id), w.work.foundDone, e.currentTarget)) : btn(w.notHere, 'sec', e => act(() => app.store.markMissing(id), w.notHereDone(alt(b)), e.currentTarget)), btn(w.s3.more, 'sec', () => { const n = find(id); if (n) bookSheet(n.item, n.s, n.r); })),
     h('div', { class: 'links3' }, canSay && btn(w.hear, 'link', () => sayPlace(b.id), 'say'), h('a', { class: 'link', href: '#/book/' + encodeURIComponent(b.id) }, h('span', null, w.s3.map)))));
 }
