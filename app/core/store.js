@@ -3,7 +3,7 @@
 import { Engine, actions, Refused } from './engine.js';
 import { commit } from './commit.js';
 import { openLocal } from './local.js';
-import { verifier } from './verify.js';
+import { verifier, backHere } from './verify.js';
 import { saleLine } from './wire.js';
 import { AI_A_DAY, aiDay } from './model.js';
 
@@ -50,7 +50,7 @@ export function createStore({ config, emulator, name } = {}) {
     A = await import('../vendor/auth.js'); app = A.initializeApp(fb, name);
     if (config.appCheck?.key && !emulator) { const C = await import('../vendor/appcheck.js'); C.initializeAppCheck(app, { provider: config.appCheck.enterprise ? new C.ReCaptchaEnterpriseProvider(config.appCheck.key) : new C.ReCaptchaV3Provider(config.appCheck.key), isTokenAutoRefreshEnabled: true }); }
     const kept = typeof indexedDB === 'undefined' ? [A.inMemoryPersistence] : [A.indexedDBLocalPersistence, A.browserSessionPersistence, A.inMemoryPersistence];
-    auth = A.initializeAuth(app, { persistence: kept });
+    auth = A.initializeAuth(app, { persistence: kept }); auth.languageCode = globalThis.document?.documentElement.lang === 'en' ? 'en' : 'ar'; // the mails and Google's page
     if (emulator) A.connectAuthEmulator(auth, `http://${emulator.host ?? '127.0.0.1'}:${emulator.auth}`, { disableWarnings: true });
     A.onAuthStateChanged(auth, u => { enter(u); });
   })();
@@ -134,7 +134,7 @@ export function createStore({ config, emulator, name } = {}) {
       })()),
       signIn: (email, password) => tr((async () => { await ready; await A.signInWithEmailAndPassword(auth, mail(email), password); })()),
       // the answer is the same whether or not the address has an account
-      reset: email => tr((async () => { await ready; await A.sendPasswordResetEmail(auth, mail(email)); })()),
+      reset: email => tr((async () => { await ready; await A.sendPasswordResetEmail(auth, mail(email), backHere()); })()),
       /** The links in our mails lead back to our own page: confirm an address, or choose a new password. */
       confirm: code => tr((async () => { await ready; await A.applyActionCode(auth, code); await auth.authStateReady(); if (auth.currentUser) { await auth.currentUser.reload(); if (auth.currentUser.emailVerified && user) await arrive(user); } })()),
       resetFor: code => tr((async () => { await ready; return A.verifyPasswordResetCode(auth, code); })()),
