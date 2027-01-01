@@ -44,13 +44,18 @@ export function createScene({ canvas, over, picture, pack, onCase, onBook, onAdd
     invalidate();
   }
   function placePlus() { for (const { q, el, tag } of plus) { project(q.b, q.x, q.y, q.z); const x = clamp(sx(), 20, W - 20), y = sy(), on = !glide && P3.z < 1 && Math.abs(sx() - x) < 40 && y > pad.t && y < H - pad.b + 30; el.style.display = on ? '' : 'none'; if (on) el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; if (tag) { project(q.b, q.tx, q.y, q.z); tag.style.display = on ? '' : 'none'; tag.style.transform = `translate(${sx().toFixed(1)}px,${sy().toFixed(1)}px) translate(-50%,-50%)`; } } }
-  const chips = new Map(); for (const b of ids) { const el = document.createElement('button'); el.type = 'button'; el.dataset.k = b; el.onclick = () => onCase(b); el.style.display = 'none'; chipBox.append(el); chips.set(b, el); }
+  const chips = new Map(); for (const b of ids) { const el = document.createElement('button'); el.type = 'button'; el.dataset.k = b; el.onclick = () => onCase(litAt.get(b) ?? b); el.style.display = 'none'; chipBox.append(el); chips.set(b, el); }
+  /** While a subject is lit: which bookcases have some of its books in sight. Only those keep their button, and it leads to the side with the most. */
+  let litAt = new Map(); function findLit() {
+    litAt = new Map(); const n = {}, c = lit.length ? B.S.state?.current : null; for (const b in c) for (const r in c[b]) if (+r !== STORE) for (const g of c[b][r]) if (litSet.has(g)) n[b] = (n[b] ?? 0) + 1;
+    for (const b of Object.keys(n).sort((x, y) => n[x] - n[y])) litAt.set(places[b]?.side ? places[b].display : +b, +b); chipBox.classList.toggle('lit3', lit.length > 0); for (const el of chips.values()) el.w = el.h_ = 0;
+  }
   let signOf = b => String(b); function setSigns(f) { signOf = b => f(b).name; for (const [k, b] of chips) { const n = f(k); b.innerHTML = '<b></b><i></i>'; b.firstChild.textContent = n.name; b.lastChild.textContent = n.sub; b.classList.toggle('lit', !!n.lit); b.classList.toggle('dull', !!n.dull); b.w = b.h_ = 0; } invalidate(); }
   /** Before a bookcase: the ones beside it are softly out of focus, so the eye stays on the one that was asked for. */
   function placeSoft() { const b = viewCase(), p = places[b], on = !!p && !p.display && !glide; for (const e of [softL, softR]) e.classList.toggle('on', on); if (!on) return; let a = 1e9, c = -1e9; for (const x of [p.x0 - .03, p.x1 + .03]) { project(b, x, 1.3, .01); a = Math.min(a, sx()); c = Math.max(c, sx()); } softL.style.width = Math.max(0, a).toFixed(1) + 'px'; softR.style.width = Math.max(0, W - c).toFixed(1) + 'px'; }
   function placeChips() { B.S.here = viewCase(); B.setOnly(places[B.S.here]?.display ?? 0); // the nearest bookcase keeps its place; a name that would lie on another steps down
-    const show = view === 'shop' && !glide && !lit.length, used = [], list = [];
-    for (const [k, el] of chips) { const p = places[k]; if (p.side) { el.style.display = 'none'; continue; } if (p.display) project(k, p.mid, p.low ?? (p.pitch ? 1.02 : 1.9), -p.depth); else project(k, p.mid, 2.62, .03); const x = sx(), y = sy(), on = show && P3.z < 1 && x > 20 && x < W - 20 && Math.abs(P3.y) < 1.2; el.style.display = on ? '' : 'none'; if (on) list.push({ el, x, y, d: P3.set(p.mid, 1.4, 0).applyMatrix4(p.M).distanceTo(cam.position) }); }
+    const show = view === 'shop' && !glide, used = [], list = [];
+    for (const [k, el] of chips) { const p = places[k]; if (p.side || (lit.length && !litAt.has(k))) { el.style.display = 'none'; continue; } if (p.display) project(k, p.mid, p.low ?? (p.pitch ? 1.02 : 1.9), -p.depth); else project(k, p.mid, 2.62, .03); const x = sx(), y = sy(), on = show && P3.z < 1 && x > 20 && x < W - 20 && Math.abs(P3.y) < 1.2; el.style.display = on ? '' : 'none'; if (on) list.push({ el, x, y, d: P3.set(p.mid, 1.4, 0).applyMatrix4(p.M).distanceTo(cam.position) }); }
     for (const c of list.sort((a, b) => a.d - b.d)) { const w = c.el.w ||= c.el.offsetWidth, h = c.el.h_ ||= c.el.offsetHeight, x = clamp(c.x - w / 2, 6, Math.max(6, W - w - 6)); let y = clamp(c.y - h - 6, pad.t + 4, H - pad.b - 40); for (let i = 0; i < 8; i++) { const o = used.find(o => x < o[0] + o[2] + 4 && x + w + 4 > o[0] && y < o[1] + o[3] + 4 && y + h + 4 > o[1]); if (!o) break; y = o[1] + o[3] + 5; } used.push([x, y, w, h]); c.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; }
   }
 
@@ -127,7 +132,7 @@ export function createScene({ canvas, over, picture, pack, onCase, onBook, onAdd
   }
   // a subject somebody asked for: its books keep their light until the subject is closed
   let lit = []; const relight = () => B.setFocus(lit, .2, lit.length ? view === 'shop' ? .85 : .4 : 0); // strong from afar, lighter where the titles are read
-  function light(gids) { lit = gids; litSet = new Set(gids); if (sel === null) relight(); invalidate(); }
+  function light(gids) { lit = gids; litSet = new Set(gids); findLit(); if (sel === null) relight(); invalidate(); }
   /** From the middle: turn to where most of the lit books can be seen at once, each counted by how wide it looks from here. */
   function face() {
     if (view !== 'shop' || !lit.length) return; const m = stands.shop.p, seen_ = [], half = Math.atan(Math.tan(viewCam().fov * Math.PI / 360) * W / H) * .8;
@@ -136,7 +141,7 @@ export function createScene({ canvas, over, picture, pack, onCase, onBook, onAdd
     if (best !== null) { faced = best; glideTo(viewCam(), 1300); }
   }
   let flashT = 0; function flash(gids) { if (sel !== null || !gids.length) return; clearTimeout(flashT); B.setFocus(gids, .45); if (gids.length === 1) label(titleOf(gids[0]), () => { const x = B.extent(gids[0]); return x && [x.b, x.x, x.y + x.h + .012, x.z]; }); flashT = setTimeout(() => { if (sel === null) { relight(); label(null); } }, 4000); }
-  function setState(s, names) { titleOf = names; if (planned) { halt(); planned = false; noSlot(); } const first_ = !ready; B.setState(s); ready = true; if (lit.length && sel === null) relight(); const keep = sel; B.show(B.nowRows(), { still: first_ || !canvas.isConnected }); if (keep !== null) { if (home(keep)) for (const b of B.bookOf(keep)) { const p = B.S.target.get(b); if (p) B.send(b, { ...p, z: p.z + LOOK }, { ms: 450 }); } } drawPlus(); if (first_) { room.onStand(view); Object.assign(goal, viewCam()); Object.assign(cur, goal); } invalidate(); }
+  function setState(s, names) { titleOf = names; if (planned) { halt(); planned = false; noSlot(); } const first_ = !ready; B.setState(s); ready = true; findLit(); if (lit.length && sel === null) relight(); const keep = sel; B.show(B.nowRows(), { still: first_ || !canvas.isConnected }); if (keep !== null) { if (home(keep)) for (const b of B.bookOf(keep)) { const p = B.S.target.get(b); if (p) B.send(b, { ...p, z: p.z + LOOK }, { ms: 450 }); } } drawPlus(); if (first_) { room.onStand(view); Object.assign(goal, viewCam()); Object.assign(cur, goal); } invalidate(); }
 
   // ---------- drawing, only when something changes and only while the shop is on screen
   let raf = 0, last = 0, ms = 0, frames = 0; const invalidate = () => { if (!raf && canvas.isConnected) raf = requestAnimationFrame(tick); }, approach = (k, r) => { const d = goal[k] - cur[k]; if (Math.abs(d) < 1e-4) { cur[k] = goal[k]; return false; } cur[k] += d * r; return true; };

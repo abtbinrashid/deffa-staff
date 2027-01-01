@@ -73,3 +73,22 @@ function settings(body) {
     h('div', { class: 'setrow' }, h('span', null, s.guideAgain), btn(w.yes, 'sec', () => { pref('guide', 0); toast(s.guideOn); })), h('p', { class: 'sub pad' }, s.voiceNote),
     h('div', { class: 'forget' }, h('p', null, s.forgetHow), btn(s.forget, 'sec', () => sure(s.forget + '؟'.repeat(app.lang === 'ar' ? 1 : 0), s.forgetGo, () => app.forget()), 'out')));
 }
+// ---------- small helpers of this screen
+/** A big button with one line under it that says what it does. */
+const act2 = (ic, label, how, f) => h('div', { class: 'act2' }, btn(label, 'main tall', f, ic), h('p', { class: 'sub' }, how));
+/** Ask once before something that is hard to take back. */
+const sure = (question, label, go) => sheet(question, (box, close) => box.append(h('div', { class: 'acts' }, btn(label, 'main', () => { close(); go(); }), btn(W().cancel ?? W().close, 'link', () => close()))));
+/** Make a file and hand it over. */
+async function making(run, name) {
+  const x = W().xl; toast(x.making, { ms: 60000 });
+  try { const f = await run(); saveFile(f instanceof Blob ? f : new Blob([f]), name); toast(x.ready); } catch (e) { console.warn('file', e); toast(why(e), { bad: 1 }); }
+}
+/** Read a file, show what it would change, and change it only when somebody accepts. */
+async function preview(read, out) {
+  const x = W().xl; fill(out, wait(x.readingF)); let p; try { p = await read(); } catch (e) { console.warn('file', e); return fill(out, h('p', { class: 'empty', role: 'alert' }, x.badFile)); }
+  const n = p.summary, kinds = ['add', 'change', 'remove', 'unknown'].filter(k => n[k]), seen = p.again && h('p', { class: 'sub', role: 'alert' }, x.again);
+  if (!kinds.length) return fill(out, h('p', { class: 'empty' }, x.nothing));
+  const ok = btn(x.apply, 'main', async () => { if (await act(() => p.apply(), x.done, ok)) fill(out); }, 'check');
+  fill(out, seen, kinds.map(k => [h('h2', { class: 'lh' }, `${x[k]} (${n[k]})`), h('ul', { class: 'wlist' }, p.lines.filter(l => l.kind === k).slice(0, 200).map(l => h('li', { class: 'wk' }, t(l.text, 'hx'))))]), h('div', { class: 'acts stick' }, p.list.length > 0 && ok, btn(W().cancel ?? W().close, 'link', () => fill(out))));
+  out.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
