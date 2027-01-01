@@ -24,7 +24,7 @@ const shelfOf = n => /^رف ([a-z0-9]{1,8})$/.exec(n)?.[1] ?? null;
 function sheets(s) {
   const out = new Map(), t = id => s.titles.get(id), steps = new Map(s.steps.map(x => [x.id, x]));
   const later = x => x.to.row === x.endRow ? '' : ` (ثم ينتقل لاحقًا إلى صف ${x.endRow} لإفساح المكان)`;
-  out.set(TODO, s.steps.map(x => [[null, num(x.from.shelf), x.title, x.n, `صف ${x.from.row} / ${span(x.from)}`, x.to.row, (x.after ?? 'أول الرف') + (later(x) && `\nضعه الآن في صف ${x.to.row}${later(x)}`) + x.room.map((m, k) => `\nأفسح مكانًا أولًا (${k + 1}): انقل من يسار صف ${m.from} الكتب من «${m.first}» إلى «${m.last}» (عددها ${m.n}) إلى أول صف ${m.to} من اليمين، بالترتيب نفسه.`).join(''), x.before ?? 'آخر الرف', x.id, x.id], null]));
+  out.set(TODO, s.steps.map(x => [[null, num(x.from.shelf), x.title, x.n, `صف ${x.from.row} / ${span(x.from)}`, x.to.row, (x.after ?? 'أول الرف') + (later(x) && `\nضعه الآن في صف ${x.to.row}${later(x)}`) + x.room.map((m, k) => m.to === 11 || m.to < m.from % 11 ? `\nأفسح مكانًا أولًا (${k + 1}): انقل من يمين صف ${m.from} الكتب من «${m.first}» إلى «${m.last}» (عددها ${m.n}) إلى آخر صف ${m.to} من اليسار، بالترتيب نفسه.` : `\nأفسح مكانًا أولًا (${k + 1}): انقل من يسار صف ${m.from} الكتب من «${m.first}» إلى «${m.last}» (عددها ${m.n}) إلى أول صف ${m.to} من اليمين، بالترتيب نفسه.`).join(''), x.before ?? 'آخر الرف', x.id, x.id], null]));
   for (const sh of s.shelves) {
     const lines = new Map(); // one line for a title, however many places it stands in on this shelf
     for (let r = 1; r <= 15; r++) { let p = 1; for (const x of s.rows[`${sh.id}-${r}`] ?? []) { const l = lines.get(x.t) ?? lines.set(x.t, []).get(x.t); l.push({ ...x, r, from: p, to: p + x.n - 1 }); p += x.n; } }

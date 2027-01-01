@@ -144,7 +144,7 @@ export function plan(S, { refused = new Set(), sold = new Map(), since = new Map
 const clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v));
 function makeRun(shelves, S, L, K, outs) {
   const R = [], els = [], thick = x => thickness({ ...(S.titles.get(x.t) ?? {}), ...(x.w ? { w: x.w, est: false } : {}) }, L, '').w;
-  for (const s of shelves) for (let r = 1; r <= s.rows; r++) { R.push({ shelf: s.id, row: r, had: 0 }); for (const x of S.rows[`${s.id}-${r}`] ?? []) { const v = outs.get(x.id) ?? [], e = { old: true, id: x.id, t: x.t, key: K(x.t), n: x.n, out: Math.min(x.n, v.reduce((q, l) => q + l.n, 0)), lines: v, w: thick(x), add: [], row: R.length - 1, wait: !!x.p, loose: !!x.p || !!S.titles.get(x.t)?.unclear }; R.at(-1).had += e.n * e.w; els.push(e); } }
+  for (const s of shelves) for (const r of [...(S.rows[`${s.id}-11`]?.length ? [11] : []), ...Array.from({ length: s.rows }, (_, k) => k + 1)]) { R.push({ shelf: s.id, row: r, had: 0 }); for (const x of S.rows[`${s.id}-${r}`] ?? []) { const v = outs.get(x.id) ?? [], e = { old: true, id: x.id, t: x.t, key: K(x.t), n: x.n, out: Math.min(x.n, v.reduce((q, l) => q + l.n, 0)), lines: v, w: thick(x), add: [], row: R.length - 1, wait: !!x.p, loose: !!x.p || !!S.titles.get(x.t)?.unclear }; R.at(-1).had += e.n * e.w; els.push(e); } }
   // a row that is over already may stay, but never grows
   for (const r of R) r.cap = Math.max(ROW_CM, r.had); for (const e of els) if (e.wait) { R[e.row].cap -= (e.n - e.out) * e.w; R[e.row].wait = true; } // a book that waits for its own move keeps its room where it stands
   return { R, els, outs: els.some(e => e.lines.length), counted: els.length > 0,

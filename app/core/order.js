@@ -4,12 +4,13 @@
 import { key, cmp } from './norm.js';
 // G.cap(row): centimetres of boards in that row; left out = a bookcase of 1.24 m. A row takes a tight squeeze; past that, room is made once, generously.
 const CM = 123.7, capOf = (G, r) => G.cap?.(r) ?? CM;
-export const fullCm = (G, r) => capOf(G, r) + 2.8, roomyCm = (G, r) => capOf(G, r) - 5.7;
+export const fullCm = (G, r) => capOf(G, r) + 2.8;
 
 export const rowsOf = rows => Object.keys(rows).map(Number).sort((a, b) => a - b);
-/** Rows 11 (the top board) and 12 (the cupboard below) belong to a bookcase but not to its alphabet. */
+/** Row 11 is the top board: with books on it, it comes before row 1. Row 12, the cupboard below, is no part of the alphabet. */
 export const TOP = 11, STORE = 12, aside = r => +r >= TOP;
-const main = rows => rowsOf(rows).filter(r => !aside(r));
+const rank = r => r === TOP ? 0 : r, byRow = (a, b) => rank(a) - rank(b);
+const main = rows => rowsOf(rows).filter(r => r < TOP || r === TOP && rows[r].length).sort(byRow);
 export const flat = rows => main(rows).flatMap(r => rows[r]);
 export const copyRows = rows => Object.fromEntries(Object.entries(rows).map(([r, v]) => [r, [...v]]));
 const wide = (v, G) => v.reduce((w, i) => w + G.get(i).w, 0);
@@ -36,7 +37,22 @@ export function order(rows, G, waiting) {
   return I.sort((a, b) => cmp(key(G.get(a).t), key(G.get(b).t)) || (waiting.has(a) - waiting.has(b)) || (waiting.has(a) ? (a < b ? -1 : a > b ? 1 : 0) : at.get(a) - at.get(b)));
 }
 
-/** Put one title in its place (rows changed in place). -> [{from, to, ids}] carried on to the next row to make room. */
+function relieve(rows, seq, r0, had, wide, cap) { // same as relieve() in excel_link.py
+  const full = r => cap(r) + 2.8;
+  for (const way of ['roomy', 'tight', 'back']) {
+    const q = Object.fromEntries(Object.entries(rows).map(([r, v]) => [r, [...v]])), room = []; for (const r of seq) q[r] ??= [];
+    let ok = true; const k0 = seq.indexOf(r0);
+    for (const k of way === 'back' ? seq.slice(0, k0 + 1).map((_, i) => k0 - i) : seq.keys()) {
+      const r = seq[k], cur = q[r], out = []; if (wide(cur) <= full(r) || wide(cur) <= (had[r] ?? 0) + 1e-6) continue;
+      const to = seq[way === 'back' ? k - 1 : k + 1]; if (to === undefined) { ok = false; break; }
+      while (cur.length > 1 && wide(cur) > (way === 'roomy' ? cap(r) - 5.7 : full(r))) way === 'back' ? out.push(cur.shift()) : out.unshift(cur.pop());
+      q[to] = way === 'back' ? [...q[to], ...out] : [...out, ...q[to]]; room.push({ from: r, to, ids: out });
+    }
+    if (ok) { Object.assign(rows, q); return room; }
+  }
+  return []; // no row has a gap: it has to squeeze in
+}
+/** Put one title in its place (rows changed in place). -> [{from, to, ids}] carried to the row beside it to make room. */
 export function place(rows, G, id, after, waitingAfter = new Map(), growOnly = true) {
   let a = after ?? null;
   while (a !== null && waitingAfter.has(a)) a = waitingAfter.get(a);
@@ -48,16 +64,8 @@ export function place(rows, G, id, after, waitingAfter = new Map(), growOnly = t
     while (at < rows[r].length && G.get(rows[r][at]).x) at++;
   } else for (const k of main(rows)) { const j = rows[k].findIndex(i => !G.get(i).x && !waitingAfter.has(i)); if (j >= 0) { r = k; at = j; break; } }
   (rows[r] ??= []).splice(at, 0, id);
-  const room = [];
-  for (let k = 1; k <= Math.max(...main(rows)); k++) {
-    const cur = rows[k] ??= [], out = [];
-    if (wide(cur, G) > fullCm(G, k) && (!growOnly || wide(cur, G) > (had[k] ?? 0) + 1e-6)) {
-      while (cur.length > 1 && wide(cur, G) > roomyCm(G, k)) out.unshift(cur.pop());
-      rows[k + 1] = [...out, ...(rows[k + 1] ?? [])];
-      room.push({ from: k, to: k + 1, ids: out.filter(i => i !== id) });
-    }
-  }
-  return room;
+  const seq = [...new Set([...main(rows), 1, 2, 3, 4, 5])].sort(byRow);
+  return relieve(rows, seq, r, had, v => wide(v, G), k => capOf(G, k)).map(m => ({ ...m, ids: m.ids.filter(i => i !== id) }));
 }
 
 const afterMap = (ord, waiting, but) => new Map(ord.flatMap((j, q) => waiting.has(j) && j !== but ? [[j, q ? ord[q - 1] : null]] : []));
