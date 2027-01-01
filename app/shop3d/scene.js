@@ -4,6 +4,8 @@ import * as THREE from './three.js';
 import { createBooks, clamp, lerp, ease } from './books.js';
 import { createRoom, RING } from './room.js';
 import { PLACES } from './data.js';
+import { setDay } from './day.js';
+import { lightAt } from '../core/sun.js';
 export { RING };
 export const STORE = 12;
 const LOOK = .035;
@@ -24,6 +26,9 @@ export function createScene({ canvas, over, picture, pack, onCase, onBook, onAdd
   }
   let opening = false; const first = () => { if (opening) return; opening = true; B.fill().catch(() => {}).then(() => { invalidate(); requestAnimationFrame(() => { shown = true; onShown(); room.warm(); }); }); };
   const room = createRoom({ renderer, scene, cam, onLoad() { if (boards) boards.visible = false; invalidate(); requestAnimationFrame(first); }, onMiss() { drawBoards(); invalidate(); first(); } });
+
+  // ---------- daylight: the real hour in Riyadh, or another hour somebody wants to see
+  let moment = null; const sun = () => { setDay(lightAt(moment ?? Date.now())); invalidate(); }; setDay(lightAt(Date.now())); setInterval(() => { if (moment === null && canvas.isConnected && !document.hidden) sun(); }, 60e3); document.addEventListener('visibilitychange', () => { if (!document.hidden) sun(); });
 
   // ---------- standing points
   const stands = { shop: { p: [-3.6, 1.62, 2.85], yaw: -.35, pitch: -.06, fov: 66, free: true } };
@@ -153,6 +158,6 @@ export function createScene({ canvas, over, picture, pack, onCase, onBook, onAdd
   }
   function resize(p) { if (p) pad = p; const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return; if (w !== W || h !== H) { W = w; H = h; renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(W, H, false); } if (ready && !userCam && !way.length) { const e = sel !== null && B.extent(sel); const c = e ? planned ? pair(e) : closeUp(e) : viewCam(); c.yaw = near1(c.yaw, cur.yaw); Object.assign(goal, c); if (glide) Object.assign(glide.to, c); } invalidate(); }
   canvas.addEventListener('webglcontextrestored', invalidate);
-  return { ids, resize, setView, select, setState, setSigns, flash, light, face, invalidate, setWords(w) { words = w; drawPlus(); }, turn(d) { if (view !== 'shop') return; goal.yaw += d; userCam = true; invalidate(); }, clear() { clearSel(); B.setState({ current: {}, groups: [] }); B.show({}, { still: true }); invalidate(); },
+  return { ids, resize, setTime(ms) { moment = ms; sun(); }, setView, select, setState, setSigns, flash, light, face, invalidate, setWords(w) { words = w; drawPlus(); }, turn(d) { if (view !== 'shop') return; goal.yaw += d; userCam = true; invalidate(); }, clear() { clearSel(); B.setState({ current: {}, groups: [] }); B.show({}, { still: true }); invalidate(); },
     get shown() { return shown; }, get view() { return viewCase(); }, get sel() { return sel; }, screen(g) { const e = B.extent(g); if (!e) return null; project(e.b, e.x, e.y + e.h / 2, e.z); return [sx(), sy()]; }, info: () => ({ frames, ms, live: !!raf, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, textures: renderer.info.memory.textures, ...B.info() }) };
 }

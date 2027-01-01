@@ -9,6 +9,7 @@
 // spine picture of the shop's own list, or nothing; without one the title is painted on the colour of the book.
 // Taken from the shop's own 3D page and kept to what this app needs: no modelled books, no picture sheets.
 import * as THREE from './three.js';
+import { day, DAY, UV } from './day.js';
 
 const CM = .01, D = .16, BOOK_Z = -.02, STORE = 12, FLAT = new THREE.Matrix4();
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t;
@@ -37,16 +38,18 @@ void main(){
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 const FRAG = `
-uniform sampler2D map, env; uniform vec4 uRect; uniform float uDim, uOn, uMark;
+uniform sampler2D map, env; uniform mat4 P; uniform vec3 eye; uniform float flat_; uniform vec4 uRect; uniform float uDim, uOn, uMark;
 centroid varying vec2 vUv; centroid varying vec3 vT, vL, vN, vP; centroid varying float vTex, vOpen; varying float vLit;
 #include <common>
+${UV} ${DAY}
 void main(){
   vec3 a = mix(vT, texture2D(map, (vUv - uRect.xy) / (uRect.zw - uRect.xy)).rgb, vTex * uOn);
   vec3 N = normalize(vN), V = normalize(cameraPosition - vP), R = reflect(-V, N);
   vec2 e = vec2(atan(R.z, R.x) * .15915494 + .5, 1. - acos(clamp(R.y, -1., 1.)) * .31830989);
   float f = .025 + .35 * pow(1. - max(dot(N, V), 0.), 5.);
   vec3 s = textureLod(env, e, 4.).rgb * f * vTex * clamp(dot(vL, vec3(.4)), .15, 1.2);
-  vec3 c = max(a * vL + s, 0.) * mix(uDim, 1.06, vLit); float g = dot(c, vec3(.3, .59, .11)); // a subject's books under an amber light, their print still readable
+  vec3 k = vec3(1.); if (mapK > .001) { vec2 g = dayAt(clamp(uvOf(normalize(vP - eye)), 0., 1.)); k = vec3(lampK) + g.x * skyC; s += a * sunC * .34 * beam(vP, N); }
+  vec3 c = max(a * vL * k + s, 0.) * mix(uDim, 1.06, vLit); float g = dot(c, vec3(.3, .59, .11)); // a subject's books under an amber light, their print still readable
   c = mix(c, vec3(1.5, .62, .07) * (.3 + 1.1 * sqrt(g)) * (.55 + .45 * vL.r), uMark * vLit);
   gl_FragColor = vec4(c, 1.);
   #include <tonemapping_fragment>
@@ -76,7 +79,7 @@ export function createBooks({ places, renderer, gain = 1, onChange = () => {}, p
   // ---------- materials
   const uEnv = { value: plainEnv() }, dim = { value: 1 }, dimNone = { value: 1 }, mark = { value: 0 }, uGain = { value: gain }, white = tune(new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1));
   const mat = (map, d = dim, rect = [0, 0, 1, 1], on = 1, g = uGain) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, extensions: { multiDraw: true },
-    uniforms: { map: { value: map }, env: uEnv, uDim: d, uMark: mark, uOn: { value: on }, uGain: g, uRect: { value: new THREE.Vector4(...rect) } } });
+    uniforms: { map: { value: map }, env: uEnv, uDim: d, uMark: mark, uOn: { value: on }, eye: day.eye, P: day.P, flat_: day.flat_, high: day.high, map_: day.map, mapK: day.mapK, lampK: day.lampK, skyC: day.skyC, seenC: day.seenC, sunC: day.sunC, sunD: day.sunD, uGain: g, uRect: { value: new THREE.Vector4(...rect) } } });
   const twins = new Map(), brightOf = m => { if (!twins.has(m)) { const t = mat(null, dimNone, undefined, 1, m.uniforms.uGain); t.uniforms.map = m.uniforms.map; t.uniforms.uOn = m.uniforms.uOn; twins.set(m, t); } return twins.get(m); };
   function plainEnv() {
     const w = 64, h = 32, d = new Uint8Array(w * h * 4);

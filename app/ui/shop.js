@@ -8,6 +8,7 @@ import { canSay } from './voice.js';
 import { SIGNS } from '../core/layout.js';
 import { PLACES } from '../shop3d/data.js';
 import { aboutBook, cover } from './about.js';
+import { sunAt, hourOf, atHour } from '../core/sun.js';
 import { createSide, moveOf, nextMove, didMove } from './side.js';
 import { about, alike, topicsOf, isPick, withPick, TOPICS, FIRST } from '../core/topics.js';
 
@@ -27,7 +28,8 @@ function build() {
   v.subj = h('a', { class: 'subjb', href: '#/subjects' }, icon('kinds', 20), h('span')); v.topic = null; v.sub = h('section', { class: 'topic3', hidden: true, 'aria-live': 'polite' });
   v.tools = h('div', { class: 'tools3' }, h('div', { class: 'find3' }, icon('find', 20), v.input, v.mic, v.hits), v.subj, h('div', { class: 'where3' }, h('div', { class: 'seg3' }, v.mid, v.pick, v.list), v.cases));
   v.news = h('nav', { class: 'news3', hidden: true });
-  v.el = h('div', { class: 'shop3' }, canvas, over, v.left, v.right, v.tools, v.news, v.cover); v.side = createSide({ name, pick: (id, tid) => toBook(id, tid), leave: () => wide.matches && go(V.at) }); v.wrap = h('div', { class: 'shopw' }, v.side.el, v.el); v.canvas = canvas; v.over = over;
+  v.sun = h('div', { class: 'sun3', hidden: true });
+  v.el = h('div', { class: 'shop3' }, canvas, over, v.left, v.right, v.tools, v.news, v.sun, v.cover); v.side = createSide({ name, pick: (id, tid) => toBook(id, tid), leave: () => wide.matches && go(V.at) }); v.wrap = h('div', { class: 'shopw' }, v.side.el, v.el); v.canvas = canvas; v.over = over;
   const found = () => v.input.value.trim() ? app.store.search(v.input.value).filter(x => x.title).slice(0, 12) : [];
   const search = () => { const w = W(), r = found(), q = v.input.value.trim(); v.hits.hidden = false;
     if (!q) return fill(v.hits, h('li', { class: 'asks' }, h('p', null, w.topic.ask), h('div', { class: 'tchips' }, [...([...app.snap.raw.titles.values()].some(isPick) ? ['picks'] : []), ...FIRST].map(k => topicChip(k, pick)))));
@@ -110,9 +112,9 @@ function feed() {
 }
 function chrome() {
   const w = W(), x = w.s3, k = V.at, says = (e, l) => { e.title = l; e.setAttribute('aria-label', l); }; V.el.dir = w.dir; V.canvas.setAttribute('aria-label', x.label); V.canvas.setAttribute('role', 'img'); V.input.placeholder = x.find; V.input.setAttribute('aria-label', x.find); says(V.mic, w.tapSay); says(V.list, x.list); V.subj.lastChild.textContent = w.subj.title;
-  V.cover.querySelector('span').textContent = x.opening; V.mid.textContent = x.middle; V.mid.setAttribute('aria-pressed', String(!k)); V.pick.setAttribute('aria-pressed', String(!!k)); V.pick.firstChild.textContent = V.pick.title = k ? name(k) : x.pick;
+  V.cover.classList.toggle('room3', !k); V.cover.querySelector('span').textContent = x.opening; V.mid.textContent = x.middle; V.mid.setAttribute('aria-pressed', String(!k)); V.pick.setAttribute('aria-pressed', String(!!k)); V.pick.firstChild.textContent = V.pick.title = k ? name(k) : x.pick;
   const table = PLACES[k]?.pitch ? k - PLACES[k].side : 0, ring = table ? [3, 2, 1, 0].map(i => table + i) : V.ring ?? [], at = ring.indexOf(k); for (const [el, d, say] of [[V.left, 1, x.left], [V.right, -1, x.right]]) { el.hidden = at < 0; if (at >= 0) { const n = ring[(at + d + ring.length) % ring.length]; el.dataset.k = n; el.classList.toggle('turn', !!table); el.lastChild.textContent = table ? x.turn : name(n); el.setAttribute('aria-label', say(name(n))); } }
-  V.el.classList.toggle('with', V.item !== null); news();
+  V.el.classList.toggle('with', V.item !== null); news(); sunUi();
   if (!V.scene) return; const sig = JSON.stringify([app.lang, app.snap.shelves.map(s => [s.id, s.label, s.section, shelfBooks(s)])]); if (sig === V.signs) return; V.signs = sig;
   V.scene.setSigns(b => { const n = app.snap.shelves.reduce((m, s) => m + (+s.id === b || PLACES[s.id]?.display === b ? shelfBooks(s) : 0), 0); return { name: whole(b), sub: n ? w.books(n) : w.empty }; }); V.scene.setWords({ add: w.addHere, store: x.inStore, row: (b, r) => w.place(shelfOf(b)?.label ?? b, toRow(r)) });
 }
@@ -121,6 +123,16 @@ function news() {
   const w = W(), n = w.news, b = V.news; b.hidden = !!V.at || V.item !== null || !!V.topic; if (b.hidden || b.dataset.lang === app.lang) return; b.dataset.lang = app.lang; b.setAttribute('aria-label', n.title);
   const one = (ic, text, go) => h('button', { type: 'button', onclick: go }, icon(ic, 26), h('span', null, text));
   fill(b, h('button', { type: 'button', class: 'libbig', onclick: () => app.librarian() }, icon('bulb', 34), h('span', null, h('b', null, w.lib.title), h('small', null, w.lib.sub))), h('div', { class: 'newsrow' }, one('piece', n.counter, () => app.go('#/shop/42')), one('star', n.picks, () => [...app.snap.raw.titles.values()].some(isPick) ? openTopic(TOPICS.get('picks')[app.lang === 'en' ? 'en' : 'ar']) : toast(n.noPicks)), one('video', w.lesson.title, () => app.go('#/guide'))));
+}
+/** The light in the shop follows the real hour; here somebody can look at the other hours of today. */
+let asked = null; const clock = m => new Intl.DateTimeFormat(app.lang === 'en' ? 'en-GB' : 'ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit', hour12: app.lang !== 'en', timeZone: 'Asia/Riyadh' }).format(m);
+function sunUi() {
+  const w = W().sun, el = V.sun; el.hidden = !!V.at || V.item !== null || !!V.topic || !V.scene; if (el.hidden) { if (asked !== null) { asked = null; V.scene?.setTime(null); } el.replaceChildren(); el.dataset.lang = ''; return; } if (el.dataset.lang === app.lang) return; el.dataset.lang = app.lang;
+  const b = h('button', { type: 'button', class: 'sunb', 'aria-label': w.title, title: w.title, 'aria-expanded': 'false', onclick: () => open(box.hidden) }), time = h('b'), r = h('input', { type: 'range', min: 0, max: 1439, step: 5, 'aria-label': w.day, dir: 'ltr' }), now = h('button', { type: 'button', class: 'sunnow', onclick: () => set(null) }, w.now);
+  const box = h('div', { class: 'sunbox', hidden: true }, h('header', null, h('span', null, w.day), time, now), r, h('p', null, w.hint));
+  const set = m => { asked = m; V.scene.setTime(m); const t = m ?? Date.now(); time.textContent = clock(t); r.setAttribute('aria-valuetext', clock(t)); if (m === null) r.value = Math.round(hourOf(t) * 60); now.hidden = m === null; fill(b, icon(sunAt(t).el > -3 ? 'sun' : 'moon', 24)); };
+  const open = on => { box.hidden = !on; b.setAttribute('aria-expanded', String(on)); if (on) { set(asked); r.focus(); } };
+  r.addEventListener('input', () => set(atHour(Date.now(), r.value / 60))); el.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') { open(false); b.focus(); } }; fill(el, box, b); set(asked);
 }
 function card() {
   const w = W(), f = V.item !== null && find(V.item), b = f && title(f.item.t), mv = b && moveOf(V.item); V.side.draw(V.item); V.card.hidden = !b; if (!b) { V.cardSig = ''; return; }
