@@ -1,32 +1,28 @@
-// How to film the shelves, acted out: six short scenes that play by themselves. Nothing to read unless somebody wants to.
-import { W, h, fill, svg, btn, iconBtn, pref } from './dom.js';
+// How to film the shelves, acted out: seven short scenes that play by themselves. Nothing to read unless somebody wants to.
+import { W, h, fill, svg, icon, btn, iconBtn, pref } from './dom.js';
 const C = ['#2f5d57', '#e7d9bd', '#a5342f', '#d9a441', '#3b4f76', '#8a5a33', '#efe6d6', '#6f7f4d', '#b5695c', '#26384a', '#d7b98d', '#7a2f4b', '#4d7c8a', '#e3c7a0', '#593d2b'];
 const books = (x0, x1, y, seed = 0) => { let s = '', x = x0, i = seed; while (x < x1 - 12) { const w = 12 + (i * 7) % 11, hh = 62 + (i * 13) % 19; if (x + w > x1) break; s += `<g><rect x="${x}" y="${y - hh}" width="${w - 1}" height="${hh}" rx="1.500" fill="${C[i % C.length]}"/><path d="M${x + 3} ${y - hh + 9}h${w - 7}M${x + 3} ${y - 10}h${w - 7}" stroke="#ffffff80" stroke-width="1.500"/></g>`; x += w; i++; } return s; };
 const shelf = (y, seed) => `${books(26, 374, y, seed)}<rect x="14" y="${y}" width="372" height="8" rx="1" fill="#b8926c"/><rect x="14" y="${y + 8}" width="372" height="4" fill="#00000026"/>`;
 const wood = `<rect width="400" height="300" fill="#7d5d43"/><rect x="14" width="372" height="300" fill="#9b7556"/>`;
-const phone = (w, hh, inner = '', cls = '') => `<g class="${cls}"><rect x="${-w / 2}" y="${-hh / 2}" width="${w}" height="${hh}" rx="11" fill="#1a1718" stroke="#faf7f2" stroke-width="2.500"/>${inner}</g>`;
-const SCENES = [
-  // 1 highest quality
-  `<rect width="400" height="300" fill="#f1e8dc"/><g transform="translate(200 158)">${phone(132, 250, `<rect x="-57" y="-112" width="114" height="224" rx="5" fill="#4a3a2f"/><g transform="translate(0 -30) scale(.3) translate(-200 -150)">${shelf(150, 2)}${shelf(246, 7)}</g><g class="q1"><rect x="-50" y="-104" width="52" height="25" rx="12" fill="#000a"/><text x="-24" y="-86" text-anchor="middle" fill="#fff" font-size="14">HD</text></g><g class="q2"><rect x="-50" y="-104" width="52" height="25" rx="12" fill="#f8d1a9"/><text x="-24" y="-86" text-anchor="middle" fill="#231f20" font-weight="700" font-size="14">4K</text></g><circle cy="88" r="15" fill="#c2392f" stroke="#fff" stroke-width="3"/>`)}<circle class="tap" cx="-24" cy="-91" r="17" fill="none" stroke="#a77b57" stroke-width="4"/></g>`,
-  // 2 the lamp
-  `<rect width="400" height="300" fill="#2a2221"/><g class="dark">${wood}${shelf(118, 1)}${shelf(232, 9)}</g><path class="beam" d="M200 262 20 20h360z" fill="#ffe9b8"/><g transform="translate(200 262)">${phone(150, 62, '<circle cx="-54" r="8" fill="#3c3536"/><circle class="lampon" cx="-32" r="6" fill="#ffe9b8"/>')}</g><g class="bolt" transform="translate(200 262)"><path d="M6-17-9 4H1l-5 15L13-4H2z" fill="#f8d1a9"/></g>`,
-  // 3 one row fills the picture
-  `${wood}${shelf(92, 4)}${shelf(192, 11)}${shelf(292, 6)}<g class="fit"><rect x="96" y="98" width="208" height="112" rx="10" fill="none" stroke="#f8d1a9" stroke-width="6"/></g><g class="ok" transform="translate(304 98)"><circle r="17" fill="#5f6b3c"/><path d="M-7 0l5 6 9-11" stroke="#fff" stroke-width="4" fill="none"/></g>`,
-  // 4 slowly, right to left
-  `${wood}${shelf(150, 3)}${shelf(262, 8)}<g class="sweep"><rect x="-62" y="52" width="124" height="112" rx="10" fill="#fff3" stroke="#f8d1a9" stroke-width="6"/><g transform="translate(0 220)">${phone(118, 62, '<rect x="-46" y="-24" width="92" height="48" rx="4" fill="#4a3a2f"/><circle class="rec" cx="38" cy="-16" r="4" fill="#ff5a4d"/>')}</g></g><path d="M250 22H150m14-11-14 11 14 11" stroke="#f8d1a9" stroke-width="6" fill="none"/>`,
-  // 5 row after row
-  `${wood}${shelf(92, 5)}${shelf(192, 12)}${shelf(292, 2)}<g class="rows"><rect x="22" y="2" width="356" height="98" rx="10" fill="#f8d1a930" stroke="#f8d1a9" stroke-width="6"/></g>${[1, 2, 3].map((n, i) => `<g class="no n${n}" transform="translate(372 ${50 + i * 100})"><circle r="17" fill="#231f20"/><text y="6" text-anchor="middle" fill="#fff" font-size="17" font-weight="700">${n}</text></g>`).join('')}`,
-  // 6 into the app
-  `${wood}${shelf(138, 9)}${shelf(252, 1)}<g class="plusb" transform="translate(44 92)"><circle r="24" fill="#f8d1a9"/><path d="M-10 0h20M0-10v20" stroke="#231f20" stroke-width="5"/></g><g class="clip" transform="translate(290 236)"><rect x="-44" y="-29" width="88" height="58" rx="10" fill="#231f20" stroke="#faf7f2" stroke-width="3"/><path d="M-9-13 15 0-9 13z" fill="#f8d1a9"/></g><g class="done" transform="translate(200 150)"><circle r="40" fill="#5f6b3c"/><path d="M-17 0l12 14 22-27" stroke="#fff" stroke-width="8" fill="none"/></g>`];
-const MS = 5200;
+/** The last step is drawn; the others are pictures and a film of a hand filming a shelf of ours (made with shelf-3d/film-guide). */
+const PLUS = `${wood}${shelf(138, 9)}${shelf(252, 1)}<g class="plusb" transform="translate(44 92)"><circle r="24" fill="#f8d1a9"/><path d="M-10 0h20M0-10v20" stroke="#231f20" stroke-width="5"/></g><g class="clip" transform="translate(290 236)"><rect x="-44" y="-29" width="88" height="58" rx="10" fill="#231f20" stroke="#faf7f2" stroke-width="3"/><path d="M-9-13 15 0-9 13z" fill="#f8d1a9"/></g><g class="done" transform="translate(200 150)"><circle r="40" fill="#5f6b3c"/><path d="M-17 0l12 14 22-27" stroke="#fff" stroke-width="8" fill="none"/></g>`;
+const AT = new URL('../shop3d/guide/', import.meta.url).href, SCENES = [{ pic: 'hd' }, { pic: 'flash' }, { film: 'angle', still: 'angle', turn: 3.3, ms: 5500 }, { pic: 'fit', ok: 1 }, { film: 'sweep', still: 'sweep', ms: 6000 }, { pic: 'rows', rows: 1 }, { draw: PLUS }];
+const MS = 6000;
 /** start: what the last button does. -> a screen */
 export function lessonScreen(root, start) {
   const w = W(), l = w.lesson; let i = 0, t = 0, on = true; const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
   const pic = h('div', { class: 'lpic' }), no = h('b', { class: 'lno' }), head = h('h1', { 'aria-live': 'polite' }), sub = h('p'), bars = h('div', { class: 'lbars' }, SCENES.map((_, k) => h('button', { type: 'button', 'aria-label': `${k + 1}`, onclick: () => show(k) }, h('i'))));
   const next = btn(l.next, 'main tall', () => i === SCENES.length - 1 ? (pref('guide', 1), start()) : show(i + 1)), back = btn(l.back, 'link', () => show(i - 1)), play = btn(l.pause, 'link', () => { on = !on; play.lastChild.textContent = on ? l.pause : l.play; box.classList.toggle('still', !on); tick(); });
   const box = h('div', { class: 'lesson' }, bars, pic, h('div', { class: 'ltext' }, no, h('div', null, head, sub)), h('div', { class: 'lacts' }, next, h('div', null, back, !calm && play)));
-  const tick = () => { clearTimeout(t); if (on && !calm && i < SCENES.length - 1) t = setTimeout(() => show(i + 1), MS); };
-  function show(k) { i = Math.max(0, Math.min(SCENES.length - 1, k)); pic.replaceChildren(svg(`<svg viewBox="0 0 400 300" class="l${i + 1}" aria-hidden="true">${SCENES[i]}</svg>`)); no.textContent = i + 1; head.textContent = l.steps[i][0]; sub.textContent = l.steps[i][1]; next.lastChild.textContent = i === SCENES.length - 1 ? l.go : l.next; back.style.visibility = i ? '' : 'hidden'; play.hidden = i === SCENES.length - 1; [...bars.children].forEach((b, n) => { b.className = n < i ? 'was' : n === i ? 'now' : ''; }); tick(); }
+  const tick = () => { clearTimeout(t); if (on && !calm && i < SCENES.length - 1) t = setTimeout(() => show(i + 1), SCENES[i].ms ?? MS); const v = pic.querySelector('video'); if (v) on && !calm ? v.play().catch(() => {}) : v.pause(); };
+  function scene(s) {
+    if (s.draw) return svg(`<svg viewBox="0 0 400 300" class="l6" aria-hidden="true">${s.draw}</svg>`);
+    const sign = (s.turn || s.ok) && h('div', { class: 'lsign' + (s.ok ? ' ok' : '') }, icon(s.ok ? 'check' : 'x', 20), h('span', null, s.ok ? l.clear : l.shiny));
+    const good = y => { if (!sign || sign.classList.contains('ok') === y) return; sign.classList.toggle('ok', y); sign.replaceChildren(icon(y ? 'check' : 'x', 20), h('span', null, y ? l.clear : l.shiny)); };
+    const v = s.film && !calm ? h('video', { src: `${AT}${s.film}.mp4`, poster: `${AT}${s.still}.webp`, muted: true, loop: true, playsinline: true, preload: 'auto', 'aria-hidden': 'true', ontimeupdate: () => s.turn && good(v.currentTime > s.turn) }) : h('img', { src: `${AT}${s.still ?? s.pic}.webp`, alt: '' });
+    if (s.film && !calm) v.muted = true; if (calm && s.turn) good(true); return h('div', { class: 'lshot' }, v, sign, s.rows && h('i', { class: 'lrow' }));
+  }
+  function show(k) { i = Math.max(0, Math.min(SCENES.length - 1, k)); pic.replaceChildren(scene(SCENES[i])); bars.style.setProperty('--t', (SCENES[i].ms ?? MS) + 'ms'); no.textContent = i + 1; head.textContent = l.steps[i][0]; sub.textContent = l.steps[i][1]; next.lastChild.textContent = i === SCENES.length - 1 ? l.go : l.next; back.style.visibility = i ? '' : 'hidden'; play.hidden = i === SCENES.length - 1; [...bars.children].forEach((b, n) => { b.className = n < i ? 'was' : n === i ? 'now' : ''; }); tick(); }
   let x0 = null; pic.addEventListener('pointerdown', e => { x0 = e.clientX; }); pic.addEventListener('pointerup', e => { if (x0 === null) return; const d = e.clientX - x0; x0 = null; if (Math.abs(d) > 40) show(i + (d > 0 === (w.dir === 'rtl') ? 1 : -1)); });
   fill(root, h('div', { class: 'page lpage' }, h('div', { class: 'pagehead' }, iconBtn(w.back, 'back', () => history.length > 1 ? history.back() : location.hash = '#/shop'), h('h2', null, l.title)), box)); show(0);
   return { draw() {}, leave() { clearTimeout(t); } };
