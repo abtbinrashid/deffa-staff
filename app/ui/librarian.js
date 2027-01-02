@@ -38,14 +38,14 @@ function build() {
     text = text.trim(); if (!text) return box.focus(); box.value = ''; if (running?.text === text) return; running?.scan.stop(); running = null; // the same question twice is one question; a new one ends the old search
     const me = ++turn; log.append(h('p', { class: 'libme' }, t(text)));
     const subj = /^(كتب|الكتب|books)\s/i.test(text) && about(text, app.snap.raw.titles); if (subj && subj.list.length && !subj.rest.length && !subj.wide) return card({ say: '', books: [], action: 'subject', title: text });
-    const r = app.store.search(text, { guess: false }).filter(x => x.title)[0]; if (r && r.score >= .95 && r.why !== 'author' && !l.verbs.test(text)) { put(h('p', null, l.here), books([r.title.id])); return show(r.title.id); } // a plain title needs no question
+    const r = app.store.search(text, { guess: false }).filter(x => x.title)[0]; if (r && r.score >= .95 && r.why !== 'author' && !l.verbs.test(text) && !/(^|\s)(عن|حول|about)\s/i.test(text)) { put(h('p', null, l.here), books([r.title.id])); return show(r.title.id); } // a plain title needs no question
     const clear = plainWish(text, app.snap.shelves); if (clear) return card({ say: '', books: [], page: 'none', press: 'none', ...clear }); // «add a staff member», «open Excel»: nobody has to be asked
     const scan = scanning(); running = { text, scan };
     try {
       await pace(); if (me !== turn) return scan.stop(); const list = partFor(text); let a = await (await import('../capture/ai.js')).ask('librarian', { q: text, talk: talk.slice(-6), books: list.lines, totals: totals(), shelves: app.snap.shelves.map(s => ({ id: s.id, name: s.section || s.label, rows: rowsFor(s) })), today: { moves: app.snap.moves.length, requests: app.snap.requests.filter(x => x.state !== 'told').length, missing: app.snap.missing.length, unclear: piles().unclear } });
       if (me !== turn || !el.isConnected) return scan.stop(); a.books = a.books.map(i => list.ids[i]).filter(i => title(i));
       // books that only sound like the one named are not that book: the app checks every title itself
-      const want = /^(كتب|books)\s/i.test(text) ? '' : a.title || wanted(text); if (want && a.books.length && ['none', 'show', 'light', 'about'].includes(a.action) && !a.books.some(i => [want, ...a.look].some(n => named(title(i).t, n) || named(alt(title(i)), n)))) a = { ...a, action: 'find', title: want, look: a.look.length ? a.look : [want] };
+      const said = wanted(text), want = /^(كتب|books)\s/i.test(text) ? '' : said || a.title; if (want && (said || a.books.length) && ['none', 'show', 'light', 'about', ...(said ? ['subject'] : [])].includes(a.action) && !a.books.some(i => [want, ...a.look].some(n => named(title(i).t, n) || named(alt(title(i)), n)))) a = { ...a, action: 'find', title: want, look: [...new Set([want, ...a.look])] };
       // a promise to look is not an answer: then the app looks
       if (a.action === 'find' || !a.books.length && ['none', 'show', 'light', 'about'].includes(a.action) && (a.look.length || a.writers.length || PROMISE.test(a.say))) { const said = await hunt(a, text, scan, me); if (said) talk.push({ who: 'staff', text }, { who: 'you', text: said }); return; }
       scan.stop(); before = a.books; talk.push({ who: 'staff', text }, { who: 'you', text: a.say }); card(a);
