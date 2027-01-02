@@ -26,5 +26,11 @@ export const byTitle = (s, t) => cmp(key(s), key(t));
 export const western = s => String(s).replace(/[٠-٩]/g, d => d.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, d => d.charCodeAt(0) - 0x6f0);
 /** The form used to decide "is this the same title": letters and digits only, one space between words. */
 export const plain = t => western(norm(String(t ?? ''))).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** A title without «كتاب», «رواية», «The» or «ال» in front: «كتاب التوحيد» and «التوحيد» are one book. */
+export const bare = t => plain(t).replace(/^(كتاب|روايه|the|a|an) (?=.)/, '').replace(/^ال(?=..)/, '');
+/** Is this title the one somebody named? A longer title counts only after two words or more («… الجزء الأول»), or when the writer is right. */
+export const named = (title, name, writer = false) => { const x = bare(title), n = bare(name); return !!n && (x === n || x.startsWith(n + ' ') && (writer || n.includes(' ') && !/^ (في|بين|عند) /.test(x.slice(n.length))) || writer && x.length > 2 && (' ' + n + ' ').includes(' ' + x + ' ')); };
+/** The book a sentence names outright («كتاب التوحيد», "book called X"), or ''. «كتاب عن …» names a subject, not a book. */
+export const wanted = text => { const m = /(?:^|\s)((?:كتاب|رواية)\s+(?:(?:اسمه|اسمها|بعنوان)\s+\S.*|ال\S.*))$/.exec(text.replace(/[؟?!.،"«»]+/g, ' ').trim()) ?? /(?:book|novel)\s+(?:called|named|titled)\s+(.+)$/i.exec(text.replace(/[?!."“”]+/g, ' ').trim()); return m ? m[1].replace(/^(كتاب|رواية)\s+(اسمه|اسمها|بعنوان)\s+/, '').trim() : ''; };
 /** Books of the shop's own house («منشورات ضفة», not «ضفاف») never stand on these shelves. */
 export const ownHouse = ({ title = '', pub = '' }) => /^(منشورات |دار )?ضفه( |$)|(^| )deffa( |$)/.test(plain(pub)) || /(^| )منشورات ضفه( |$)/.test(plain(title));

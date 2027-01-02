@@ -10,6 +10,7 @@ import { PLACES } from '../shop3d/data.js';
 import { aboutBook, cover } from './about.js';
 import { sunAt, hourOf, atHour } from '../core/sun.js';
 import { createSide, moveOf, nextMove, didMove } from './side.js';
+import { plain } from '../core/norm.js';
 import { about, alike, topicsOf, isPick, withPick, TOPICS, FIRST } from '../core/topics.js';
 
 let V = null, making = null; // one window into the shop for as long as the page is open
@@ -35,7 +36,8 @@ function build() {
     if (!q) return fill(v.hits, h('li', { class: 'asks' }, h('p', null, w.topic.ask), h('div', { class: 'tchips' }, [...([...app.snap.raw.titles.values()].some(isPick) ? ['picks'] : []), ...FIRST].map(k => topicChip(k, pick)))));
     const a = about(q, app.snap.raw.titles), sure = r[0] && r[0].score >= .93 && a.rest.length + a.groups.length > 1 && r[0].why !== 'author', line = a.list.length ? h('li', null, h('button', { type: 'button', class: 'atopic', onclick: () => { pick(); openTopic(q); } }, icon('kinds', 24), h('span', null, h('b', null, w.topic.light(topicName(a))), h('small', null, w.titles(a.list.length))))) : '';
     const ai = (!a.list.length || a.wide) && q.length > 3 && (r[0]?.score ?? 0) < .93 && h('li', null, h('button', { type: 'button', class: 'atopic', onclick: () => { pick(); app.librarian(q); } }, icon('bulb', 24), h('span', null, h('b', null, w.lib.askIt), h('small', null, w.lib.askNote)))); // only half understood: the librarian first, our own guess under it
-    fill(v.hits, ai, !sure && line, r.length ? r.map(x => { const p = places(x.title.id)[0]; return h('li', null, h('button', { type: 'button', onclick: () => pick(x.title.id) }, t(alt(x.title), 'ti'), h('small', null, p ? `${name(p.shelf)} · ${w.rowN(p.row)}` : w.noPlace))); }) : h('li', null, h('p', null, w.noFound), h('button', { type: 'button', class: 'addit', onclick: () => { pick(); app.add({ title: q }); } }, icon('plus', 20), w.addIt)), sure && line); };
+    const inTitle = b => { const s = plain(alt(b) + ' ' + b.t + ' ' + (b.a ?? '')); return plain(q).split(' ').every(x => s.includes(x)); }, only = r.length > 0 && q.length > 5 && /\s/.test(q) && r[0].score < .93 && !r.some(x => inTitle(x.title));
+    fill(v.hits, ai, !sure && line, only && h('li', { class: 'asks' }, h('p', null, w.lib.notExact)), r.length ? r.map(x => { const p = places(x.title.id)[0]; return h('li', null, h('button', { type: 'button', onclick: () => pick(x.title.id) }, t(alt(x.title), 'ti'), h('small', null, p ? `${name(p.shelf)} · ${w.rowN(p.row)}` : w.noPlace))); }) : h('li', null, h('p', null, w.noFound), h('button', { type: 'button', class: 'addit', onclick: () => { pick(); app.add({ title: q }); } }, icon('plus', 20), w.addIt)), sure && line); };
   const pick = id => { v.input.value = ''; v.hits.hidden = true; v.input.blur(); if (id) openBook(id); };
   v.input.addEventListener('input', search); v.input.addEventListener('focus', search);
   v.input.addEventListener('keydown', e => { if (e.key === 'Enter') { const r = found(), a = about(v.input.value, app.snap.raw.titles); if ((!a.list.length || a.wide) && v.input.value.trim().length > 3 && !(r[0]?.score >= .93)) v.hits.querySelector('.atopic')?.click(); else if (a.list.length && !(r[0]?.score >= .93 && r[0].why !== 'author')) { const q = v.input.value.trim(); pick(); openTopic(q); } else if (r.length) pick(r[0].title.id); } else if (e.key === 'Escape') pick(); else if (e.key === 'ArrowDown') { e.preventDefault(); v.hits.querySelector('button')?.focus(); } });
@@ -52,7 +54,8 @@ function build() {
 // ---------- a subject: its books keep their light, the rest of the shop goes dark; you stand in the middle and look around
 export const openTopic = q => { const to = '#/shop/topic/' + encodeURIComponent(q); if (location.hash === to) app.swap(to); else app.go(to); };
 /** The librarian's answer: exactly these books keep their light. */
-let given = null; export const lightBooks = ids => { given = [...ids]; if (location.hash === '#/shop/set') app.swap('#/shop/set'); else app.go('#/shop/set'); };
+let given = null, givenNear = ''; export const lightBooks = (ids, near = '') => { given = [...ids]; givenNear = near; // near: the title asked for, when these are only like it
+  if (location.hash === '#/shop/set') app.swap('#/shop/set'); else app.go('#/shop/set'); };
 export const topicChip = (k, before) => h('button', { type: 'button', class: 'tchip', onclick: () => { before?.(); openTopic(TOPICS.get(k)[app.lang === 'en' ? 'en' : 'ar']); } }, TOPICS.get(k)[app.lang === 'en' ? 'en' : 'ar']);
 export const topicName = a => [...a.groups.map(g => g.map(k => TOPICS.get(k)[app.lang === 'en' ? 'en' : 'ar']).join(W().topic.or)), ...a.rest].join(' + ');
 const closeTopic = () => { V.topic = null; if (V.at) go(V.at); else app.go('#/shop'); if (/topic/.test(location.hash)) app.swap('#/shop'); };
@@ -60,13 +63,13 @@ const closeTopic = () => { V.topic = null; if (V.at) go(V.at); else app.go('#/sh
 function topicNow() {
   if (!V.topic) return null; const t = V.topic; if (t.from === app.snap.rows && t.titles === app.snap.raw.titles && t.sig) return t; const a = t.ids ? { list: t.ids, groups: [], rest: [], wide: false } : t.like ? { list: [t.like, ...alike(t.like, app.snap.raw.titles, 24)], groups: [], rest: [], wide: false } : about(t.q, app.snap.raw.titles), want = new Set(a.list), by = new Map(), items = [];
   for (const k in app.snap.rows) { const c = k.lastIndexOf('-'), s = k.slice(0, c); for (const x of app.snap.rows[k]) if (want.has(x.t)) { items.push(x.id); if (!by.has(s)) by.set(s, []); by.get(s).push({ id: x.id, t: x.t, n: x.n, r: +k.slice(c + 1) }); } }
-  return Object.assign(t, { from: app.snap.rows, titles: app.snap.raw.titles, a, by, items, name: t.ids ? W().lib.found : t.like ? W().topic.like(alt(title(t.like))) : topicName(a), sig: items.join() + app.lang });
+  return Object.assign(t, { from: app.snap.rows, titles: app.snap.raw.titles, a, by, items, name: t.ids ? t.near ? W().lib.alike : W().lib.found : t.like ? W().topic.like(alt(title(t.like))) : topicName(a), sig: items.join() + app.lang });
 }
 function drawTopic() {
   const t = topicNow(), w = W(), x = w.topic; V.sub.hidden = !t || V.item !== null; V.el.classList.toggle('subj', !V.sub.hidden); if (!t) { V.subSig = ''; return; }
-  if (t.lang !== app.lang) { t.lang = app.lang; t.name = t.ids ? w.lib.found : t.like ? x.like(alt(title(t.like))) : topicName(t.a); }
-  const sig = JSON.stringify([app.lang, t.sig, t.name]); if (sig === V.subSig) return; V.subSig = sig;
-  fill(V.sub, h('header', null, icon('kinds', 24), h('div', null, h('h2', null, t.name), h('p', null, t.items.length ? w.books(t.items.reduce((n, i) => n + find(i).item.n, 0)) : x.none)), iconBtn(w.close, 'x', closeTopic)), t.a.wide && h('p', { class: 'twide' }, x.wide));
+  if (t.lang !== app.lang) { t.lang = app.lang; t.name = t.ids ? t.near ? w.lib.alike : w.lib.found : t.like ? x.like(alt(title(t.like))) : topicName(t.a); }
+  const sig = JSON.stringify([app.lang, t.sig, t.name, t.near]), few = [...new Map(t.items.map(i => { const f = find(i); return [f.item.t, i]; }))]; if (sig === V.subSig) return; V.subSig = sig;
+  fill(V.sub, h('header', null, icon('kinds', 24), h('div', null, h('h2', null, t.name), h('p', null, t.near ? w.lib.notIt(t.near) : t.ids && t.items.length ? w.titles(few.length) : t.items.length ? w.books(t.items.reduce((n, i) => n + find(i).item.n, 0)) : x.none)), iconBtn(w.close, 'x', closeTopic)), t.a.wide && h('p', { class: 'twide' }, x.wide), few.length > 0 && few.length < 13 && h('div', { class: 'tbooks' }, few.map(([tid, id]) => h('button', { type: 'button', onclick: () => toBook(id, tid) }, t_(alt(title(tid))), h('small', null, name(find(id).s)))))); fit();
 }
 const t_ = s => t(s, 'ti');
 const wide = matchMedia('(min-width:900px)'); // the same width as the style sheet
@@ -152,7 +155,7 @@ async function done(m, el) { const n = nextMove(m.id); if (await didMove(m, el) 
 /** #/shop, #/shop/<bookcase>, #/shop/book/<title>[/<which one of its places>] */
 export function shopScreen(root, a, b, c) {
   V ??= build(); let gone = false, k = null, item = null; const away = to => { queueMicrotask(() => app.swap(to)); return { draw() {} }; };
-  if (a === 'set') { if (!given) return away('#/shop'); if (V.topic?.ids !== given) V.topic = { key: 'set', ids: given }; if (PLACES[b]) k = +b; }
+  if (a === 'set') { if (!given) return away('#/shop'); if (V.topic?.ids !== given) V.topic = { key: 'set', ids: given, near: givenNear }; if (PLACES[b]) k = +b; }
   else if (a === 'topic' || a === 'like') { if (a === 'like' ? !app.snap.raw.titles.has(b) : !b) return away('#/shop'); if (V.topic?.key !== a + b) V.topic = { key: a + b, ...(a === 'like' ? { like: b } : { q: b }) }; if (PLACES[c]) k = +c; }
   else if (a === 'book') { const all = Object.values(app.snap.rows).flat(), i = all.find(x => c && x.id === c) ?? all.find(x => x.id === places(b)[0]?.item) ?? all.find(x => x.t === b), f = i && find(i.id); if (!f || !PLACES[f.s]) return away(b ? '#/book/' + encodeURIComponent(b) : '#/shop'); item = f.item.id; k = +f.s; }
   else if (PLACES[a]) k = +a; else if (a) return away('#/shop');

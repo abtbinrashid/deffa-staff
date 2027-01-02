@@ -11,11 +11,11 @@ import { piles } from './work.js';
 import { CONTROLS, pointAt, plainWish } from './hands.js';
 import { aboutBook } from './about.js';
 import { TOPICS, topicsOf, about, isPick, withPick } from '../core/topics.js';
-import { plain } from '../core/norm.js';
+import { named, wanted } from '../core/norm.js';
 
-let P = null, sought = null, before = [], talk = [], turn = 0; // the small screen, what was said (this page only), and which question is the latest
+let P = null, sought = null, before = [], talk = [], turn = 0, running = null; // the small screen, what was said (this page only), and which question is the latest
 const phone = matchMedia('(max-width:899px)');
-export const forget = () => { P?.remove(); P = null; talk = []; before = []; sought = null; turn++; };
+export const forget = () => { P?.remove(); P = null; talk = []; before = []; sought = null; running = null; turn++; };
 export function openLibrarian(q = '') {
   closeAll(); if (!P?.isConnected || P.lang_ !== app.lang) { P?.remove(); P = build(); document.body.append(P); }
   P.hidden = false; P.classList.remove('tucked'); if (q) P.ask(q); else P.box.focus();
@@ -35,14 +35,17 @@ function build() {
   function hear() { mic.classList.add('on'); stop = listen(e => { if (e.state === 'words') box.value = e.text; if (e.state === 'end' || e.state === 'no') { stop = null; mic.classList.remove('on'); } if (e.state === 'no' && e.why) toast(w[e.why], { bad: 1 }); if (e.state === 'end') ask(e.text); }); }
 
   async function ask(text) {
-    text = text.trim(); if (!text) return box.focus(); box.value = ''; const me = ++turn; log.append(h('p', { class: 'libme' }, t(text)));
+    text = text.trim(); if (!text) return box.focus(); box.value = ''; if (running?.text === text) return; running?.scan.stop(); running = null; // the same question twice is one question; a new one ends the old search
+    const me = ++turn; log.append(h('p', { class: 'libme' }, t(text)));
     const subj = /^(كتب|الكتب|books)\s/i.test(text) && about(text, app.snap.raw.titles); if (subj && subj.list.length && !subj.rest.length && !subj.wide) return card({ say: '', books: [], action: 'subject', title: text });
     const r = app.store.search(text, { guess: false }).filter(x => x.title)[0]; if (r && r.score >= .95 && r.why !== 'author' && !l.verbs.test(text)) { put(h('p', null, l.here), books([r.title.id])); return show(r.title.id); } // a plain title needs no question
     const clear = plainWish(text, app.snap.shelves); if (clear) return card({ say: '', books: [], page: 'none', press: 'none', ...clear }); // «add a staff member», «open Excel»: nobody has to be asked
-    const scan = scanning();
+    const scan = scanning(); running = { text, scan };
     try {
-      await pace(); if (me !== turn) return scan.stop(); const list = partFor(text), a = await (await import('../capture/ai.js')).ask('librarian', { q: text, talk: talk.slice(-6), books: list.lines, totals: totals(), shelves: app.snap.shelves.map(s => ({ id: s.id, name: s.section || s.label, rows: rowsFor(s) })), today: { moves: app.snap.moves.length, requests: app.snap.requests.filter(x => x.state !== 'told').length, missing: app.snap.missing.length, unclear: piles().unclear } });
+      await pace(); if (me !== turn) return scan.stop(); const list = partFor(text); let a = await (await import('../capture/ai.js')).ask('librarian', { q: text, talk: talk.slice(-6), books: list.lines, totals: totals(), shelves: app.snap.shelves.map(s => ({ id: s.id, name: s.section || s.label, rows: rowsFor(s) })), today: { moves: app.snap.moves.length, requests: app.snap.requests.filter(x => x.state !== 'told').length, missing: app.snap.missing.length, unclear: piles().unclear } });
       if (me !== turn || !el.isConnected) return scan.stop(); a.books = a.books.map(i => list.ids[i]).filter(i => title(i));
+      // books that only sound like the one named are not that book: the app checks every title itself
+      const want = /^(كتب|books)\s/i.test(text) ? '' : a.title || wanted(text); if (want && a.books.length && ['none', 'show', 'light', 'about'].includes(a.action) && !a.books.some(i => [want, ...a.look].some(n => named(title(i).t, n) || named(alt(title(i)), n)))) a = { ...a, action: 'find', title: want, look: a.look.length ? a.look : [want] };
       // a promise to look is not an answer: then the app looks
       if (a.action === 'find' || !a.books.length && ['none', 'show', 'light', 'about'].includes(a.action) && (a.look.length || a.writers.length || PROMISE.test(a.say))) { const said = await hunt(a, text, scan, me); if (said) talk.push({ who: 'staff', text }, { who: 'you', text: said }); return; }
       scan.stop(); before = a.books; talk.push({ who: 'staff', text }, { who: 'you', text: a.say }); card(a);
@@ -50,8 +53,8 @@ function build() {
       if (me !== turn) return scan.stop(); const c = e?.code, about_ = about(text, app.snap.raw.titles); if (!['quota', 'none', 'busy', 'paid', 'offline'].includes(c)) { scan.stop(); return put(h('p', { class: 'am' }, w.err[c] || w.err.unknown)); }
       if (about_.list.length && !about_.rest.length) { scan.stop(); return card({ say: l.rest, books: [], action: 'subject', title: text }); } // without the AI: a subject, or the words as they were typed
       const r = app.store.search(text, { guess: true }).filter(x => x.title && x.score > .62), good = r.filter(x => x.score > .8); await scan.look([text]); scan.stop(); if (me !== turn) return;
-      put(h('p', { class: 'am' }, l.rest), good.length ? h('p', null, l.got(good.length)) : h('p', null, r.length ? l.near : l.nothing), r.length > 0 && books((good.length ? good : r.slice(0, 5)).map(x => x.title.id)));
-    }
+      put(h('p', { class: 'am' }, l.rest), good.some(x => named(x.title.t, text)) ? h('p', null, l.got(good.length)) : h('p', null, r.length ? l.near : l.nothing), r.length > 0 && books((good.length ? good : r.slice(0, 5)).map(x => x.title.id)));
+    } finally { if (running?.scan === scan) running = null; }
   }
   /** What is seen while it works: spines of this shop pass by, and every name is ticked off when it was really searched. */
   function scanning() {
@@ -68,11 +71,12 @@ function build() {
     if (a.look.length || a.writers.length || a.title) sought = { look: a.look, writers: a.writers, title: a.title }; else if (sought) a = { ...a, ...sought }; else { scan.stop(); put(h('p', null, l.none)); return l.none; } // «look for it» means what was asked before
     const names = a.look.length || a.writers.length ? a.look : [a.title], T = (await scan.look(names, true)).filter(x => x.why !== 'author'), A = (await scan.look(a.writers, true)).filter(x => x.why !== 'title').map(x => x.title.id), asked = a.title || names[0]; if (me !== turn) { scan.stop(); return ''; }
     // «Crime and Punishment» is not «Crime and Punishment in Islamic law»: a longer title counts only when its writer is the right one
-    const same = new Set(names.map(plain)), by = new Set(A), it = names.length ? T.filter(x => same.has(plain(x.title.t)) || !a.writers.length || by.has(x.title.id) || names.some(n => plain(x.title.t).startsWith(plain(n) + ' ')) && !/ في /.test(plain(x.title.t).slice(plain(asked).length))).map(x => x.title.id) : A;
+    const by = new Set(A), is = x => names.some(n => named(x.title.t, n, by.has(x.title.id)) || named(alt(x.title), n, by.has(x.title.id))), it = names.length ? T.filter(is).map(x => x.title.id) : A;
     const show24 = ids => { before = ids.slice(0, 24); return books(ids); }, tried = [...names, ...a.writers]; scan.stop();
     if (it.length) { put(h('p', null, l.got(it.length)), show24(it), h('small', null, l.looked(catalogue().ids.length, tried.join('، ')))); if (it.length === 1) show(it[0]); else if (app.has3d() && !phone.matches) lightBooks(it.slice(0, 24)); return `${l.got(it.length)} ${it.slice(0, 5).map(i => alt(title(i))).join('، ')}`; }
-    const other = A.filter(i => !it.includes(i)).slice(0, 5), near = other.length ? other : [...T.map(x => x.title.id), ...app.store.search(asked, { guess: true }).filter(x => x.title && x.score > .55).map(x => x.title.id)].filter((x, i, v) => v.indexOf(x) === i).slice(0, 3), dim = piles().unclear;
-    put(h('p', null, l.lost(asked || a.writers[0])), h('ul', { class: 'libnames' }, tried.map(q => h('li', null, icon('minus', 16), t(q)))), near.length > 0 && h('p', null, other.length ? l.same : l.close), near.length > 0 && show24(near), btn(l.ask4, 'main', () => app.request({ title: asked || a.writers[0] }), 'plus'), dim > 0 && h('p', { class: 'sub' }, l.dim(dim), ' ', btn(l.dimGo, 'link', () => leave(PAGES.unclear))));
+    const other = A.filter(i => !it.includes(i)).slice(0, 5), like = T.filter(x => x.why === 'title').map(x => x.title.id), near = [...new Set([...other.slice(0, like.length ? 3 : 5), ...like])].slice(0, 5), dim = piles().unclear;
+    put(h('p', null, l.lost(asked || a.writers[0])), h('ul', { class: 'libnames' }, tried.map(q => h('li', null, icon('minus', 16), t(q)))), near.length > 0 && h('p', { class: 'am' }, l.close), near.length > 0 && show24(near), near.length > 0 && app.has3d() && btn(l.onShelf, 'sec', () => { if (phone.matches) shut(); lightBooks(near, asked); }, 'shelves'), btn(l.ask4, 'main', () => app.request({ title: asked || a.writers[0] }), 'plus'), dim > 0 && h('p', { class: 'sub' }, l.dim(dim), ' ', btn(l.dimGo, 'link', () => leave(PAGES.unclear))));
+    if (near.length && app.has3d() && !phone.matches) lightBooks(near, asked);
     return `${l.lost(asked)} ${tried.join('، ')}`;
   }
   /** An answer, and under it what can be done with it. */

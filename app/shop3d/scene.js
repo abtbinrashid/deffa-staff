@@ -48,7 +48,7 @@ export function createScene({ canvas, over, picture, pack, onCase, onBook, onAdd
     for (const q of B.spots(b)) { const el = document.createElement('button'); el.type = 'button'; el.className = 'at-' + q.kind; el.dataset.r = q.r; el.title = words.add; el.setAttribute('aria-label', `${words.add}: ${words.row(b, q.r)}`); el.innerHTML = '<i></i>'; el.onclick = () => onAdd(b, q.r); plusBox.append(el); const p = { q, el }; if (q.kind === 'store' && q.n) { const t = document.createElement('button'); t.type = 'button'; t.className = 'tag'; t.textContent = words.store(q.n); t.onclick = () => onStore(b); plusBox.append(t); p.tag = t; } plus.push(p); }
     invalidate();
   }
-  function placePlus() { for (const { q, el, tag } of plus) { project(q.b, q.x, q.y, q.z); const x = clamp(sx(), 20, W - 20), y = sy(), on = !glide && P3.z < 1 && Math.abs(sx() - x) < 40 && y > pad.t && y < H - pad.b + 30; el.style.display = on ? '' : 'none'; if (on) el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; if (tag) { project(q.b, q.tx, q.y, q.z); tag.style.display = on ? '' : 'none'; tag.style.transform = `translate(${sx().toFixed(1)}px,${sy().toFixed(1)}px) translate(-50%,-50%)`; } } }
+  function placePlus() { for (const { q, el, tag } of plus) { project(q.b, q.x, q.y, q.z); const x = clamp(sx(), 20, W - 20), y = sy(), on = !glide && !lit.length && P3.z < 1 && Math.abs(sx() - x) < 40 && y > pad.t && y < H - pad.b + 30; el.style.display = on ? '' : 'none'; if (on) el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; if (tag) { project(q.b, q.tx, q.y, q.z); tag.style.display = on ? '' : 'none'; tag.style.transform = `translate(${sx().toFixed(1)}px,${sy().toFixed(1)}px) translate(-50%,-50%)`; } } }
   const chips = new Map(); for (const b of ids) { const el = document.createElement('button'); el.type = 'button'; el.dataset.k = b; el.onclick = () => onCase(litAt.get(b) ?? b); el.style.display = 'none'; chipBox.append(el); chips.set(b, el); }
   /** While a subject is lit: which bookcases have some of its books in sight. Only those keep their button, and it leads to the side with the most. */
   let litAt = new Map(); function findLit() {
@@ -83,6 +83,13 @@ export function createScene({ canvas, over, picture, pack, onCase, onBook, onAdd
   function drag(dx, dy) { glide = null; const k = perPx(goal); if (at.free) { goal.yaw += Math.atan(dx * k); goal.pitch += Math.atan(dy * k); } else { goal.sx -= dx * k; goal.sy += dy * k; } fence(goal); if (!at.free) Object.assign(cur, goal); userCam = true; invalidate(); }
   function zoomAt(px, py, f) { glide = null; const x = px - W / 2, y = (H + pad.t - pad.b) / 2 - py, a = perPx(goal); goal.fov *= f; fence(goal); const b = perPx(goal); if (at.free) { goal.yaw -= Math.atan(x * a) - Math.atan(x * b); goal.pitch += Math.atan(y * a) - Math.atan(y * b); } else { goal.sx += x * (a - b); goal.sy += y * (a - b); } fence(goal); userCam = true; invalidate(); }
 
+  // ---------- lit books answer a finger that lands near them, and zooming in goes towards them
+  function nearLit(px, py, reach) { // the lit book nearest to a point of the picture, measured from its edges
+    const c = viewCase(); let best = null, bd = reach; for (const g of litSet) for (const b of B.bookOf(g)) { if (b.gone || (c && b.at !== c)) continue; const p = b.pos, z = p.z; project(b.at, p.x, p.y, z); if (P3.z > 1) continue; const x = sx(), y0 = sy(); project(b.at, p.x, p.y + b.h, z); const y1 = sy(); if (x < 0 || x > W || y0 < pad.t || y1 > H - pad.b) continue; const d = Math.hypot(Math.max(0, Math.abs(px - x) - 3), Math.max(0, y1 - py, py - y0)); if (d < bd) { bd = d; best = { b, x, y: (y0 + y1) / 2 }; } }
+    return best;
+  }
+  let pull = null, pullT = 0; function zoomTo(px, py, f) { zoomAt(px, py, f); if (f >= 1 || !litSet.size || sel !== null) return; const now = performance.now(); if (now - pullT > 500) pull = nearLit(px, py, W * .6)?.b ?? null; pullT = now; if (!pull) return; project(pull.at, pull.pos.x, pull.pos.y + pull.h / 2, pull.pos.z); if (P3.z > 1) return; const x = sx(), y = sy(), k = 1 / f - 1, m = (1 - f) * 1.5; drag((px - x) * k + (W / 2 - x) * m, (py - y) * k + ((H + pad.t - pad.b) / 2 - y) * m); }
+
   // ---------- pointer
   let litSet = new Set(); const ptr = new Map(), ray = new THREE.Raycaster(); let moved = 0, pinch = null, hoverAt = null; const aim = (x, y) => { ray.setFromCamera(new THREE.Vector2(x / W * 2 - 1, 1 - y / H * 2), cam); return ray.ray; }, xy = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const seen = b => { const c = viewCase(); return b && (!c || b.at === c) && (!litSet.size || litSet.has(b.g)) ? b : null; }; // while a subject is lit only its books answer; before a bookcase only its own books answer; the next one opens as a whole
@@ -91,12 +98,12 @@ export function createScene({ canvas, over, picture, pack, onCase, onBook, onAdd
   canvas.addEventListener('pointermove', e => {
     const p = xy(e), o = ptr.get(e.pointerId); if (!o) { if (e.pointerType === 'mouse') { hoverAt = p; invalidate(); } return; } const dx = p[0] - o[0], dy = p[1] - o[1]; ptr.set(e.pointerId, p);
     if (ptr.size === 1) { moved += Math.hypot(dx, dy); if (moved > 6) { canvas.classList.add('drag'); setHover(null); drag(dx, dy); } }
-    else { const [a, b] = [...ptr.values()], q = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }; if (pinch) { zoomAt(q.x, q.y, pinch.d / Math.max(20, q.d)); drag(q.x - pinch.x, q.y - pinch.y); } pinch = q; }
+    else { const [a, b] = [...ptr.values()], q = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }; if (pinch) { zoomTo(q.x, q.y, pinch.d / Math.max(20, q.d)); drag(q.x - pinch.x, q.y - pinch.y); } pinch = q; }
   });
-  function click(px, py) { const r = aim(px, py), b = seen(B.pick(r)); if (b) { touched = b.g; return onBook(b.g, b.at); } if (sel !== null) return onBook(null, viewCase()); const c = B.caseAt(r, 0); if (c && c.id !== viewCase()) onCase(c.id); }
-  const up = e => { const had = ptr.delete(e.pointerId); pinch = null; canvas.classList.remove('drag'); if (had && e.type === 'pointerup' && moved <= 6 && e.button === 0) click(...xy(e)); };
+  function click(px, py, reach = 0) { const r = aim(px, py), b = seen(B.pick(r)) ?? (sel === null && litSet.size ? nearLit(px, py, reach)?.b : null); if (b) { touched = b.g; return onBook(b.g, b.at); } if (sel !== null) return onBook(null, viewCase()); const c = B.caseAt(r, 0); if (c && c.id !== viewCase()) onCase(c.id); }
+  const up = e => { const had = ptr.delete(e.pointerId); pinch = null; canvas.classList.remove('drag'); if (had && e.type === 'pointerup' && moved <= 6 && e.button === 0) click(...xy(e), e.pointerType === 'mouse' && innerWidth > 899 ? 12 : 34); };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up); canvas.addEventListener('pointerleave', () => { hoverAt = null; setHover(null); invalidate(); }); canvas.addEventListener('contextmenu', e => e.preventDefault());
-  canvas.addEventListener('wheel', e => { e.preventDefault(); const u = e.deltaMode === 1 ? 16 : 1; zoomAt(...xy(e), Math.exp(clamp(e.deltaY * u, -160, 160) * (e.ctrlKey ? .008 : .0016))); }, { passive: false });
+  canvas.addEventListener('wheel', e => { e.preventDefault(); const u = e.deltaMode === 1 ? 16 : 1; zoomTo(...xy(e), Math.exp(clamp(e.deltaY * u, -160, 160) * (e.ctrlKey ? .008 : .0016))); }, { passive: false });
 
   // ---------- what is shown
   const home = g => { const c = B.S.state?.current; for (const b in c) for (const r in c[b]) if (c[b][r].includes(g)) return { b: +b, r: +r }; return null; };
@@ -136,8 +143,8 @@ export function createScene({ canvas, over, picture, pack, onCase, onBook, onAdd
     B.setFocus([g]); for (const b of B.bookOf(g)) { const p = B.S.target.get(b); if (p) B.send(b, { ...p, z: p.z + LOOK }, { ms: 450 }); } const near = () => { glideTo(closeUp(e), walk ? 1200 : 1000); if (glide) glide.e = soft; if (move) then(walk ? 1700 : 1500, () => { way = []; carry(g, move); }); label(titleOf(g), () => { const x = B.extent(g); return x && [x.b, x.x, x.y + x.h, .02 + (places[x.b].dz?.[x.r] ?? 0)]; }); }; walk ? travel(h.b, near) : near(); return true;
   }
   // a subject somebody asked for: its books keep their light until the subject is closed
-  let lit = []; const relight = () => B.setFocus(lit, .2, lit.length ? view === 'shop' ? .85 : .4 : 0); // strong from afar, lighter where the titles are read
-  function light(gids) { lit = gids; litSet = new Set(gids); findLit(); if (sel === null) relight(); invalidate(); }
+  let lit = []; const relight = () => B.setFocus(lit, .2, lit.length ? view === 'shop' ? .85 : .6 : 0); // strong from afar, lighter where the titles are read
+  function light(gids) { lit = gids; litSet = new Set(gids); pull = null; findLit(); if (sel === null) relight(); invalidate(); }
   /** From the middle: turn to where most of the lit books can be seen at once, each counted by how wide it looks from here. */
   function face() {
     if (view !== 'shop' || !lit.length) return; const m = stands.shop.p, seen_ = [], half = Math.atan(Math.tan(viewCam().fov * Math.PI / 360) * W / H) * .8;
