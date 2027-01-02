@@ -1,28 +1,31 @@
 // The librarian: one box that knows every book and its place. It answers, shows books in the shop, and prepares changes.
 // Nothing in the shop changes by itself: every change is a card with a button, and every change has undo.
-import { app, W, h, fill, t, btn, iconBtn, icon, field, val, act, title, toast, shelfName, sectionOf, closeAll, why, codeOf } from './dom.js';
+import { app, W, h, fill, t, btn, iconBtn, icon, field, val, act, title, toast, calm, shelfName, sectionOf, closeAll, why, codeOf } from './dom.js';
 import { alt, face } from './spine.js';
 import { places, openBook } from './find.js';
 import { landed } from './add.js';
-import { lightBooks } from './shop.js';
+import { lightBooks, openTopic } from './shop.js';
 import { listen, canHear } from './voice.js';
 import { rowsFor, shelfBooks, editSheet } from './shelves.js';
+import { piles } from './work.js';
+import { CONTROLS, pointAt, plainWish } from './hands.js';
 import { aboutBook } from './about.js';
-import { isPick, withPick } from '../core/topics.js';
+import { TOPICS, topicsOf, about, isPick, withPick } from '../core/topics.js';
+import { plain } from '../core/norm.js';
 
-let P = null, talk = [], turn = 0; // the small screen, what was said (this page only), and which question is the latest
+let P = null, sought = null, before = [], talk = [], turn = 0; // the small screen, what was said (this page only), and which question is the latest
 const phone = matchMedia('(max-width:899px)');
-export const forget = () => { P?.remove(); P = null; talk = []; turn++; };
+export const forget = () => { P?.remove(); P = null; talk = []; before = []; sought = null; turn++; };
 export function openLibrarian(q = '') {
   closeAll(); if (!P?.isConnected || P.lang_ !== app.lang) { P?.remove(); P = build(); document.body.append(P); }
-  P.hidden = false; if (q) P.ask(q); else P.box.focus();
+  P.hidden = false; P.classList.remove('tucked'); if (q) P.ask(q); else P.box.focus();
 }
 const shut = () => { P.hidden = true; P.quiet(); };
 
 function build() {
   const w = W(), l = w.lib, log = h('div', { class: 'liblog', 'aria-live': 'polite' }), box = h('textarea', { rows: 1, maxlength: 400, placeholder: l.ask, 'aria-label': l.ask, dir: 'auto' });
   let stop = null; const mic = canHear && iconBtn(w.tapSay, 'mic', () => stop ? stop() : hear(), 'libmic');
-  const el = h('section', { class: 'lib', role: 'dialog', 'aria-label': l.title, dir: w.dir }, h('header', null, icon('bulb', 26), h('h2', null, l.title), iconBtn(w.close, 'x', shut)), log,
+  const el = h('section', { class: 'lib', role: 'dialog', 'aria-label': l.title, dir: w.dir }, h('header', { onclick: e => { if (!e.target.closest('button')) el.classList.remove('tucked'); } }, icon('bulb', 26), h('h2', null, l.title), iconBtn(l.wider, 'more', () => el.classList.remove('tucked'), 'libup'), iconBtn(w.close, 'x', shut)), log,
     h('form', { onsubmit: e => { e.preventDefault(); ask(box.value); } }, box, mic, h('button', { class: 'main', 'aria-label': l.send }, icon('back', 24))));
   el.lang_ = app.lang; el.box = box; el.ask = ask; el.quiet = () => { stop?.(); };
   box.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(box.value); } });
@@ -33,13 +36,44 @@ function build() {
 
   async function ask(text) {
     text = text.trim(); if (!text) return box.focus(); box.value = ''; const me = ++turn; log.append(h('p', { class: 'libme' }, t(text)));
+    const subj = /^(كتب|الكتب|books)\s/i.test(text) && about(text, app.snap.raw.titles); if (subj && subj.list.length && !subj.rest.length && !subj.wide) return card({ say: '', books: [], action: 'subject', title: text });
     const r = app.store.search(text, { guess: false }).filter(x => x.title)[0]; if (r && r.score >= .95 && r.why !== 'author' && !l.verbs.test(text)) { put(h('p', null, l.here), books([r.title.id])); return show(r.title.id); } // a plain title needs no question
-    const wait = put(h('p', { class: 'wait' }, h('i', { 'aria-hidden': 'true' }), h('span', null, l.thinking)));
+    const clear = plainWish(text, app.snap.shelves); if (clear) return card({ say: '', books: [], page: 'none', press: 'none', ...clear }); // «add a staff member», «open Excel»: nobody has to be asked
+    const scan = scanning();
     try {
-      const list = catalogue(), a = await (await import('../capture/ai.js')).ask('librarian', { q: text, talk: talk.slice(-6), books: list.lines, shelves: app.snap.shelves.map(s => ({ id: s.id, name: s.section || s.label, rows: rowsFor(s) })), today: { moves: app.snap.moves.length, requests: app.snap.requests.filter(x => x.state !== 'told').length, missing: app.snap.missing.length, unclear: app.snap.unclear?.length ?? 0 } });
-      if (me !== turn || !el.isConnected) return wait.remove(); a.books = a.books.map(i => list.ids[i]).filter(i => title(i)); talk.push({ who: 'staff', text }, { who: 'you', text: a.say });
-      wait.remove(); card(a);
-    } catch (e) { wait.remove(); if (me !== turn) return; const c = e?.code, near = app.store.search(text).filter(x => x.title).slice(0, 5).map(x => x.title.id); put(h('p', { class: 'am' }, w.err[c] || (c === 'none' ? l.off : w.err.unknown)), near.length > 0 && h('p', null, l.near), near.length > 0 && books(near)); }
+      await pace(); if (me !== turn) return scan.stop(); const list = partFor(text), a = await (await import('../capture/ai.js')).ask('librarian', { q: text, talk: talk.slice(-6), books: list.lines, totals: totals(), shelves: app.snap.shelves.map(s => ({ id: s.id, name: s.section || s.label, rows: rowsFor(s) })), today: { moves: app.snap.moves.length, requests: app.snap.requests.filter(x => x.state !== 'told').length, missing: app.snap.missing.length, unclear: piles().unclear } });
+      if (me !== turn || !el.isConnected) return scan.stop(); a.books = a.books.map(i => list.ids[i]).filter(i => title(i));
+      // a promise to look is not an answer: then the app looks
+      if (a.action === 'find' || !a.books.length && ['none', 'show', 'light', 'about'].includes(a.action) && (a.look.length || a.writers.length || PROMISE.test(a.say))) { const said = await hunt(a, text, scan, me); if (said) talk.push({ who: 'staff', text }, { who: 'you', text: said }); return; }
+      scan.stop(); before = a.books; talk.push({ who: 'staff', text }, { who: 'you', text: a.say }); card(a);
+    } catch (e) {
+      if (me !== turn) return scan.stop(); const c = e?.code, about_ = about(text, app.snap.raw.titles); if (!['quota', 'none', 'busy', 'paid', 'offline'].includes(c)) { scan.stop(); return put(h('p', { class: 'am' }, w.err[c] || w.err.unknown)); }
+      if (about_.list.length && !about_.rest.length) { scan.stop(); return card({ say: l.rest, books: [], action: 'subject', title: text }); } // without the AI: a subject, or the words as they were typed
+      const r = app.store.search(text, { guess: true }).filter(x => x.title && x.score > .62), good = r.filter(x => x.score > .8); await scan.look([text]); scan.stop(); if (me !== turn) return;
+      put(h('p', { class: 'am' }, l.rest), good.length ? h('p', null, l.got(good.length)) : h('p', null, r.length ? l.near : l.nothing), r.length > 0 && books((good.length ? good : r.slice(0, 5)).map(x => x.title.id)));
+    }
+  }
+  /** What is seen while it works: spines of this shop pass by, and every name is ticked off when it was really searched. */
+  function scanning() {
+    const all = [...app.snap.raw.titles.values()].filter(b => b.t && !b.unclear), n = Math.min(26, all.length), from = Math.floor(Math.random() * Math.max(1, all.length - n)), row = all.slice(from, from + n).map(b => face({ ...b, pic: null }, 62, { min: 15 }));
+    const say = h('span', null, l.busy[0]), done = h('ul', { class: 'libnames' }), d = put(h('div', { class: 'libscan', 'aria-hidden': 'true' }, h('div', { class: 'librun' }, row, row.map(x => x.cloneNode(true))), h('i')), h('p', { class: 'wait', role: 'status' }, h('i', { 'aria-hidden': 'true' }), say), done);
+    let k = 0; const timer = setInterval(() => { if (!d.isConnected) return clearInterval(timer); say.textContent = l.busy[++k % l.busy.length]; }, 1500);
+    return { stop() { clearInterval(timer); d.remove(); },
+      /** -> ids, best first. strong: only what fits well. */
+      async look(names, strong) { const best = new Map(); for (const q of names) { const r = app.store.search(q, { guess: !strong }).filter(x => x.title && (!strong || x.score >= .84)); for (const x of r) if (!(best.get(x.title.id)?.score >= x.score)) best.set(x.title.id, x);
+        done.append(h('li', { class: r.length ? 'yes' : '' }, icon(r.length ? 'check' : 'minus', 16), t(q))); log.scrollTop = log.scrollHeight; await new Promise(x => setTimeout(x, calm() ? 0 : 260)); } return [...best.values()].sort((a, b) => b.score - a.score); } };
+  }
+  /** The whole list, once for every name the book may carry. Says only what was found: the book itself, or others by its writer. */
+  async function hunt(a, text, scan, me) {
+    if (a.look.length || a.writers.length || a.title) sought = { look: a.look, writers: a.writers, title: a.title }; else if (sought) a = { ...a, ...sought }; else { scan.stop(); put(h('p', null, l.none)); return l.none; } // «look for it» means what was asked before
+    const names = a.look.length || a.writers.length ? a.look : [a.title], T = (await scan.look(names, true)).filter(x => x.why !== 'author'), A = (await scan.look(a.writers, true)).filter(x => x.why !== 'title').map(x => x.title.id), asked = a.title || names[0]; if (me !== turn) { scan.stop(); return ''; }
+    // «Crime and Punishment» is not «Crime and Punishment in Islamic law»: a longer title counts only when its writer is the right one
+    const same = new Set(names.map(plain)), by = new Set(A), it = names.length ? T.filter(x => same.has(plain(x.title.t)) || !a.writers.length || by.has(x.title.id) || names.some(n => plain(x.title.t).startsWith(plain(n) + ' ')) && !/ في /.test(plain(x.title.t).slice(plain(asked).length))).map(x => x.title.id) : A;
+    const show24 = ids => { before = ids.slice(0, 24); return books(ids); }, tried = [...names, ...a.writers]; scan.stop();
+    if (it.length) { put(h('p', null, l.got(it.length)), show24(it), h('small', null, l.looked(catalogue().ids.length, tried.join('، ')))); if (it.length === 1) show(it[0]); else if (app.has3d() && !phone.matches) lightBooks(it.slice(0, 24)); return `${l.got(it.length)} ${it.slice(0, 5).map(i => alt(title(i))).join('، ')}`; }
+    const other = A.filter(i => !it.includes(i)).slice(0, 5), near = other.length ? other : [...T.map(x => x.title.id), ...app.store.search(asked, { guess: true }).filter(x => x.title && x.score > .55).map(x => x.title.id)].filter((x, i, v) => v.indexOf(x) === i).slice(0, 3), dim = piles().unclear;
+    put(h('p', null, l.lost(asked || a.writers[0])), h('ul', { class: 'libnames' }, tried.map(q => h('li', null, icon('minus', 16), t(q)))), near.length > 0 && h('p', null, other.length ? l.same : l.close), near.length > 0 && show24(near), btn(l.ask4, 'main', () => app.request({ title: asked || a.writers[0] }), 'plus'), dim > 0 && h('p', { class: 'sub' }, l.dim(dim), ' ', btn(l.dimGo, 'link', () => leave(PAGES.unclear))));
+    return `${l.lost(asked)} ${tried.join('، ')}`;
   }
   /** An answer, and under it what can be done with it. */
   function card(a) {
@@ -50,11 +84,28 @@ function build() {
     if (a.action === 'edit' && one) { const x = title(one); return put(say, books([one]), btn(w.editBook, 'main', () => editSheet({ ...x, unclear: false, t: a.title || x.t, a: a.author || x.a }), 'pen')); }
     if (a.action === 'star' && one) return put(say, b.slice(0, 6).map(id => { const x = title(id), on = isPick(x), c = h('div', { class: 'libcard' }, h('h3', null, t(alt(x))), btn(on ? w.topic.unpicked : w.topic.pick, 'main', async e => { const s = on ? w.topic.unpicked : w.topic.picked; if (await act(() => app.store.editTitle(id, { tp: withPick(x, !on) }), s, e.currentTarget)) finish(c, s); }, 'star')); return c; }));
     if (a.action === 'photo') return put(say, h('div', { class: 'acts' }, btn(w.oneBook, 'main', () => app.capture({ kind: 'one', ...at(a) }), 'cam'), btn(w.wholeRow, 'sec', () => app.capture({ kind: 'row', ...at(a) }), 'video')));
-    if (a.action === 'open' && PAGES[a.page]) { put(say, btn(w.open, 'sec', () => leave(PAGES[a.page]), 'shelves')); return leave(PAGES[a.page]); }
+    if (a.action === 'subject' && a.title) { put(say || h('p', null, l.subj)); if (phone.matches) shut(); return openTopic(a.title); }
+    if (a.action === 'open' && (a.press ?? 'none') !== 'none') return press(a, say);
+    if (a.action === 'open' && a.page === 'shelf' && a.shelf) { put(say || h('p', null, l.opened)); return leave(a.row || !app.has3d() ? `#/shelf/${a.shelf}${a.row ? '/' + a.row : ''}` : '#/shop/' + a.shelf); }
+    if (a.action === 'open' && PAGES[a.page]) { put(say || h('p', null, l.opened), btn(w.open, 'sec', () => leave(PAGES[a.page]), 'shelves')); return leave(PAGES[a.page]); }
     if (['move', 'sold', 'missing', 'archive', 'count'].includes(a.action) && one) return put(say, b.slice(0, 4).map(id => changeCard(a, id)));
-    put(say, b.length > 0 && books(b)); if (b.length === 1 && a.action === 'show') show(one); else if (b.length > 1 && app.has3d()) { lightBooks(b); if (phone.matches && a.action === 'light') shut(); }
+    put(say || !b.length && h('p', null, l.none), b.length > 0 && books(b)); if (b.length === 1 && a.action === 'show') show(one); else if (b.length > 1 && app.has3d()) { lightBooks(b); if (phone.matches && a.action === 'light') shut(); }
   }
-  const leave = to => { if (phone.matches) shut(); app.go(to); }, show = id => { if (phone.matches) shut(); openBook(id); };
+  /** A button somewhere in the app: its page opens and the button is shown, or pressed when nothing can go wrong. */
+  function press(a, say) {
+    const c = CONTROLS[a.press], one = a.books[0]; if (c.owner && app.me?.role !== 'owner') return put(h('p', null, a.press === 'invite' ? l.inv.owner : w.err.denied));
+    if (c.run) { c.run(); if (P !== el || el.lang_ !== app.lang) { openLibrarian(); return P.tell(a.say); } return put(say || h('p', null, w.saved)); }
+    if (a.press === 'scan') return put(say, btn(w.scan ?? w.cash.camScan, 'main', () => { shut(); app.scan(); }, 'scan'));
+    const again = () => { leave(c.page + (a.press === 'labels' && one ? '/' + encodeURIComponent(one) : '')); pointAt(c.label(W()), c.now); };
+    put(a.press !== 'invite' && (say || h('p', null, l.opened)), a.press === 'invite' ? inviteCard() : btn(w.open, 'sec', again, 'shelves')); again();
+  }
+  function inviteCard() {
+    const v = l.inv, link = location.origin + location.pathname, door = h('div'), S = app.store.members, c = h('div', { class: 'libcard' }, h('h3', null, v.title), h('ol', null, v.steps.map(x => h('li', null, x))), door, btn(v.link, 'main', async () => { try { if (phone.matches && navigator.share) return await navigator.share({ url: link }); await navigator.clipboard.writeText(link); toast(v.copied); } catch (e) { if (e?.name !== 'AbortError') toast(link, { ms: 15000 }); } }, 'people'));
+    S.signups?.().then(d => { if (!d.open) fill(door, h('p', { class: 'am' }, v.shut), btn(v.open, 'sec', async e => { if (await act(() => S.signups({ open: true }), w.saved, e.currentTarget)) { fill(door); app.go('#/more/people'); } })); }, () => {}); return c;
+  }
+  el.tell = text => put(h('p', null, t(text || w.saved)));
+  const small = () => { if (phone.matches) { el.classList.add('tucked'); box.blur(); log.scrollTop = log.scrollHeight; } };
+  const leave = to => { small(); app.go(to); }, show = id => { if (phone.matches) shut(); openBook(id); };
   const books = ids => h('ul', { class: 'libbooks' }, ids.slice(0, 24).map(id => { const b = title(id), p = places(id)[0]; return h('li', null, h('button', { type: 'button', onclick: () => show(id) }, h('span', { class: 'hs' }, face(b, 54, { min: 12 })), h('span', null, t(alt(b), 'ti'), h('small', null, [b.a, p ? `${sectionOf(p.shelf) || w.shelfN(shelfName(p.shelf))} · ${w.rowN(p.row)}` : w.noPlace].filter(Boolean).join(' · '))))); }));
   const shelfPick = (v, name) => h('label', { class: 'field' }, h('span', { class: 'fl' }, w.shelf), h('select', { name }, h('option', { value: '' }, l.pick), app.snap.shelves.map(s => h('option', { value: s.id, selected: String(s.id) === String(v) }, `${s.label} · ${s.section || ''}`))));
   /** The row is only asked where the alphabet does not decide it: an empty shelf, or the steps of a table. */
@@ -85,6 +136,8 @@ function build() {
   }
   first(); return el;
 }
+/** «I will look for it», in the ways it is said. */
+const PROMISE = /(^|\s)(ب|بأ|أ|ا|سأ|نـ?)(دور|بحث)(ها|ه|لك)?(?=[\s.،!…]|$)|search(ing)? for|look(ing)? for|let me (look|check|search)/i;
 const at = a => a.shelf ? { shelf: a.shelf, ...(a.row ? { row: a.row } : {}) } : {};
 const PAGES = { work: '#/work', moves: '#/work', requests: '#/work/requests', warehouse: '#/store', newbooks: '#/new', guide: '#/guide', shelves: '#/shelves', counter: '#/shop/42', subjects: '#/subjects', explore: '#/find', missing: '#/work/missing', unclear: '#/work/unclear', check: '#/work/check', archive: '#/work/archive', excel: '#/more/excel', cashier: '#/more/cashier', labels: '#/more/labels', history: '#/more/history', people: '#/more/people', settings: '#/more/settings', more: '#/more' };
 
@@ -96,3 +149,12 @@ function catalogue() {
   const cut = (x, n) => String(x ?? '').replace(/[|\n]/g, ' ').slice(0, n); for (const b of s.raw.titles.values()) { if (!where.has(b.id) && !lost.has(b.id)) continue; lines.push(`${ids.length}|${cut(b.t, 90)}|${cut(b.a, 50)}|${(where.get(b.id) ?? []).join(' ')}${lost.has(b.id) ? ' missing' : ''}`); ids.push(b.id); }
   made = { rows: s.rows, titles: s.raw.titles, missing: s.missing, out: { ids, lines } }; return made.out;
 }
+/** What the AI gets to see: what fits the words, the subject asked for, and what was just talked about; a question without a subject gets a mixture of the whole shop. */
+function partFor(text) {
+  const all = catalogue(), at = new Map(all.ids.map((id, i) => [id, i])), last = talk.filter(x => x.who === 'staff').at(-1)?.text ?? '', T = app.snap.raw.titles, want = new Set([...app.store.search(text, { limit: 40 }).map(x => x.id), ...before]);
+  let of = about(text, T).list; if (!of.length && last) of = about(last, T).list; if (!of.length) of = all.ids.filter((_, i) => i % Math.ceil(all.ids.length / 120) === 0); const step = Math.max(1, of.length / 150); for (let i = 0; i < of.length; i += step) want.add(of[Math.floor(i)]);
+  const ids = [...want].filter(i => at.has(i)); return { ids, lines: ids.map((id, n) => n + all.lines[at.get(id)].replace(/^\d+/, '')) };
+}
+function totals() { const by = {}, S = app.snap, ids = catalogue().ids; for (const id of ids) for (const k of topicsOf(S.raw.titles.get(id))) by[TOPICS.get(k).ar] = (by[TOPICS.get(k).ar] ?? 0) + 1; return { titles: ids.length, copies: Object.values(S.rows).reduce((n, v) => n + v.reduce((a, x) => a + x.n, 0), 0), subjects: by }; }
+/** Google counts by the minute too, and its first «limit» stops the day: never more than eight questions a minute from here. */
+const asked = []; async function pace() { while (asked.length && Date.now() - asked[0] > 6e4) asked.shift(); const t = asked.length > 7 ? asked.at(-8) + 6e4 - Date.now() : 0; asked.push(Date.now() + Math.max(0, t)); if (t > 0) await new Promise(r => setTimeout(r, t)); }
